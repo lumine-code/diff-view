@@ -1,7 +1,7 @@
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { Disposable, TextBuffer } = require("lumine");
+const { CompositeDisposable, Disposable, TextBuffer } = require("lumine");
 
 // The spec runner freezes setTimeout, so the editors a diff opens are awaited
 // by polling on animation frames instead of timers.
@@ -69,14 +69,17 @@ describe("diff-view", () => {
   describe("diffing a buffer with its saved file", () => {
     let tempDir;
     let tempEditors;
+    let targetDisposables;
 
     beforeEach(() => {
       tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "diff-view-saved-"));
       tempEditors = [];
+      targetDisposables = new CompositeDisposable();
       spyOn(lumine.repositories, "retain").and.callFake(() => new Disposable());
     });
 
     afterEach(() => {
+      targetDisposables.dispose();
       mainModule.disable();
       for (const editor of tempEditors) {
         if (!editor.isDestroyed()) {
@@ -102,6 +105,33 @@ describe("diff-view", () => {
         editor1: mainModule.diffView._editorDiffExtender1.getEditor(),
         editor2: mainModule.diffView._editorDiffExtender2.getEditor(),
       };
+    }
+
+    function treeTarget(filePath, kind = "file") {
+      const tree = document.createElement("div");
+      tree.className = "tree-view";
+      const row = tree.appendChild(document.createElement("div"));
+      row.className = "file";
+      const target = row.appendChild(document.createElement("span"));
+      workspaceElement.appendChild(tree);
+      const getEntryForTarget = jasmine.createSpy().and.callFake((element) => {
+        return element === target ? { path: filePath, kind } : null;
+      });
+      const provider = lumine.packages.serviceHub.provide("tree-view.selection", "1.0.0", {
+        getEntryForTarget,
+      });
+      targetDisposables.add(provider, new Disposable(() => tree.remove()));
+      return { target, provider, getEntryForTarget };
+    }
+
+    function tabTarget(editor) {
+      const tab = document.createElement("div");
+      tab.className = "tab texteditor";
+      const target = tab.appendChild(document.createElement("span"));
+      workspaceElement.appendChild(tab);
+      const registration = lumine.workspace.addPaneItemTarget(tab, editor);
+      targetDisposables.add(registration, new Disposable(() => tab.remove()));
+      return { target, registration };
     }
 
     it("compares unsaved changes with an independent disk snapshot", async () => {
@@ -318,15 +348,7 @@ describe("diff-view", () => {
       const right = await openSavedFile("already-right.txt", "right\n");
       leftPane.activateItem(left.editor);
       leftPane.activate();
-      const treeEntry = {
-        dataset: { path: right.filePath },
-        querySelector: () => null,
-      };
-      const event = {
-        target: {
-          closest: (selector) => (selector === ".tree-view .file" ? treeEntry : null),
-        },
-      };
+      const event = treeTarget(right.filePath);
 
       await mainModule.diffPanes(event, null, { autoDiff: false, muteNotifications: true });
       expect(comparedEditors().editor2).toBe(right.editor);
@@ -337,28 +359,16 @@ describe("diff-view", () => {
     });
 
     it("keeps a created comparison tab when it becomes the next target", async () => {
-      await openSavedFile("tab-source.txt", "source\n");
+      const { editor: sourceEditor } = await openSavedFile("tab-source.txt", "source\n");
       const targetPath = path.join(tempDir, "tab-target.txt");
       fs.writeFileSync(targetPath, "target\n");
-      const treeEntry = { dataset: { path: targetPath }, querySelector: () => null };
-      const treeEvent = {
-        target: {
-          closest: (selector) => (selector === ".tree-view .file" ? treeEntry : null),
-        },
-      };
+      const treeEvent = treeTarget(targetPath);
       await mainModule.diffPanes(treeEvent, null, { autoDiff: false, muteNotifications: true });
       const targetEditor = comparedEditors().editor2;
       await targetEditor.getBuffer().getFileWatchStartPromise();
       tempEditors.push(targetEditor);
-      const tab = {
-        item: targetEditor,
-        querySelector: () => ({ dataset: { path: targetPath } }),
-      };
-      const tabEvent = {
-        target: {
-          closest: (selector) => (selector === ".tab.texteditor" ? tab : null),
-        },
-      };
+      lumine.workspace.paneForItem(sourceEditor).activate();
+      const tabEvent = tabTarget(targetEditor);
 
       await mainModule.diffPanes(tabEvent, null, { autoDiff: false, muteNotifications: true });
 
@@ -370,12 +380,7 @@ describe("diff-view", () => {
       await openSavedFile("git-created-source.txt", "source\n");
       const targetPath = path.join(tempDir, "git-created-target.txt");
       fs.writeFileSync(targetPath, "target\n");
-      const treeEntry = { dataset: { path: targetPath }, querySelector: () => null };
-      const treeEvent = {
-        target: {
-          closest: (selector) => (selector === ".tree-view .file" ? treeEntry : null),
-        },
-      };
+      const treeEvent = treeTarget(targetPath);
       await mainModule.diffPanes(treeEvent, null, { autoDiff: false, muteNotifications: true });
       const targetEditor = comparedEditors().editor2;
       await targetEditor.getBuffer().getFileWatchStartPromise();
@@ -384,15 +389,7 @@ describe("diff-view", () => {
       spyOn(lumine.repositories, "resolveForPath").and.returnValue(
         Promise.resolve({ getFileAtRevision: () => Promise.resolve("head target\n") }),
       );
-      const tab = {
-        item: targetEditor,
-        querySelector: () => ({ dataset: { path: targetPath } }),
-      };
-      const tabEvent = {
-        target: {
-          closest: (selector) => (selector === ".tab.texteditor" ? tab : null),
-        },
-      };
+      const tabEvent = tabTarget(targetEditor);
 
       await mainModule.diffGit(tabEvent);
 
@@ -400,6 +397,41 @@ describe("diff-view", () => {
       expect(comparedEditors().editor1).toBe(targetEditor);
       expect(comparedEditors().editor1.getText()).toBe("unsaved target\n");
       expect(comparedEditors().editor2.getText()).toBe("head target\n");
+    });
+
+    it("compares a clicked inactive tab with its own buffer and selection", async () => {
+      const clicked = await openSavedFile("inactive.txt", "saved\n");
+      clicked.editor.setText("clicked buffer\n");
+      clicked.editor.setSelectedBufferRange([
+        [0, 0],
+        [0, 7],
+      ]);
+      const selection = clicked.editor.getSelectedBufferRange();
+      const active = await openSavedFile("active.txt", "active buffer\n");
+      const { target } = tabTarget(clicked.editor);
+
+      await lumine.commands.dispatch(target, "diff-view:enable");
+
+      const { editor1, editor2 } = comparedEditors();
+      expect(editor1).toBe(active.editor);
+      expect(editor2.getBuffer()).toBe(clicked.editor.getBuffer());
+      expect(editor2.getSelectedBufferRange()).toEqual(selection);
+      expect(clicked.editor.getSelectedBufferRange()).toEqual(selection);
+    });
+
+    it("compares the registered inactive editor with its own saved file", async () => {
+      const clicked = await openSavedFile("clicked.txt", "clicked saved\n");
+      clicked.editor.setText("clicked buffer\n");
+      const active = await openSavedFile("other.txt", "other saved\n");
+      const pane = lumine.workspace.paneForItem(clicked.editor);
+      const { target } = tabTarget(clicked.editor);
+      expect(pane.getActiveItem()).toBe(active.editor);
+
+      await lumine.commands.dispatch(target, "diff-view:diff-with-saved-file");
+
+      expect(comparedEditors().editor1).toBe(clicked.editor);
+      expect(comparedEditors().editor2.getText()).toBe("clicked saved\n");
+      expect(pane.getActiveItem()).toBe(clicked.editor);
     });
 
     it("does not replace an explicit empty editor with Git HEAD", async () => {
@@ -427,12 +459,7 @@ describe("diff-view", () => {
       const repositoryForPath = spyOn(lumine.repositories, "resolveForPath").and.returnValue(
         Promise.resolve({ getFileAtRevision: () => Promise.resolve("git head\n") }),
       );
-      const treeEntry = { dataset: { path: emptyPath }, querySelector: () => null };
-      const event = {
-        target: {
-          closest: (selector) => (selector === ".tree-view .file" ? treeEntry : null),
-        },
-      };
+      const event = treeTarget(emptyPath);
 
       await mainModule.diffPanes(event, null, { autoDiff: false, muteNotifications: true });
 
@@ -476,17 +503,40 @@ describe("diff-view", () => {
       spyOn(lumine.repositories, "resolveForPath").and.returnValue(
         Promise.resolve({ getFileAtRevision: () => Promise.resolve("head target\n") }),
       );
-      const treeEntry = { dataset: { path: target.filePath }, querySelector: () => null };
-      const event = {
-        target: {
-          closest: (selector) => (selector === ".tree-view .file" ? treeEntry : null),
-        },
-      };
+      const event = treeTarget(target.filePath);
 
       await mainModule.diffGit(event);
 
       expect(comparedEditors().editor1).toBe(target.editor);
       expect(targetPane.getActiveItem()).toBe(target.editor);
+    });
+
+    it("leaves the comparison alone when a clicked target loses its registration or path", async () => {
+      const active = await openSavedFile("left.txt", "left\n");
+      lumine.workspace.getActivePane().splitRight();
+      const right = await openSavedFile("right.txt", "right\n");
+      await mainModule.diffEditors(active.editor, right.editor, { autoDiff: false });
+      const comparison = mainModule.diffView;
+      const retired = treeTarget(right.filePath);
+      const tab = tabTarget(right.editor);
+      expect(lumine.commands.canDispatch(tab.target, "diff-view:enable")).toBe(true);
+
+      const pathless = treeTarget(null, "synthetic-root");
+      expect(lumine.commands.canDispatch(pathless.target, "diff-view:enable")).toBe(false);
+      expect(await mainModule.diffPanes(pathless)).toBeNull();
+      pathless.provider.dispose();
+      expect(lumine.commands.canDispatch(retired.target, "diff-view:enable")).toBe(true);
+      retired.provider.dispose();
+      retired.getEntryForTarget.calls.reset();
+      tab.registration.dispose();
+
+      for (const event of [retired, tab]) {
+        expect(lumine.commands.canDispatch(event.target, "diff-view:enable")).toBe(false);
+        expect(lumine.commands.canDispatch(event.target, "diff-view:git-head")).toBe(false);
+        expect(await mainModule.diffPanes(event)).toBeNull();
+      }
+      expect(retired.getEntryForTarget).not.toHaveBeenCalled();
+      expect(mainModule.diffView).toBe(comparison);
     });
   });
 

@@ -50,6 +50,13 @@
       }
     }
   },
+  "consumedServices": {
+    "tree-view.selection": {
+      "versions": {
+        "^1.0.0": "consumeTreeViewSelection"
+      }
+    }
+  },
   "dependencies": {
     "diff": "^9.0.0"
   },
