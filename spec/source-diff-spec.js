@@ -164,6 +164,65 @@ describe("Large source comparison integration", () => {
     expect(worker).toHaveBeenCalledTimes(1);
   });
 
+  it("settles a worker decode failure once and ignores late results after reopening", async () => {
+    const revoke = spyOn(URL, "revokeObjectURL").and.callThrough();
+    const report = spyOn(lumine.notifications, "addError");
+    let first, terminate;
+    const request = main._requestWorkerComparison.bind(main);
+    const dispatchLateResult = () =>
+      first.worker.dispatchEvent(
+        new MessageEvent("message", { data: { result: computeDiff("old", "late", true, 0) } }),
+      );
+    const compare = spyOn(main, "_requestWorkerComparison").and.callFake((...args) => {
+      const result = request(...args);
+      first = main.comparisonWorker;
+      terminate = spyOn(first.worker, "terminate").and.callThrough();
+      first.worker.dispatchEvent(new MessageEvent("messageerror"));
+      first.worker.dispatchEvent(new MessageEvent("messageerror"));
+      expect(terminate).toHaveBeenCalledTimes(1);
+      expect(first.pending).toBeNull();
+      dispatchLateResult();
+      return result;
+    });
+
+    left.setText(differentText("before"));
+    right.setText(differentText("after"));
+    expect(await compareInBackground()).toEqual(
+      jasmine.objectContaining({ editor1: left, editor2: right }),
+    );
+    expect(compare).toHaveBeenCalledTimes(1);
+    expect(revoke).toHaveBeenCalledOnceWith(first?.url);
+    expect(main.diffView.getNumDifferences()).toBe(0);
+    expect(main.footerView.numDifferencesText.textContent).toBe("differences");
+    expect(report.calls.allArgs().map(([title, { detail }]) => [title, detail])).toEqual([
+      ["Diff View", "Unable to decode a comparison result"],
+    ]);
+
+    main.disable();
+    left.setText(differentText("before") + "anchor\n" + differentText("old"));
+    right.setText(differentText("after") + "anchor\n" + differentText("new"));
+    let reopenedView, display;
+    compare.and.callFake((...args) => {
+      const result = request(...args);
+      reopenedView = main.diffView;
+      display = spyOn(reopenedView, "displayDiff").and.callThrough();
+      expect(main.comparisonWorker.worker).not.toBe(first.worker);
+      dispatchLateResult();
+      expect(main.footerView.numDifferencesText.textContent).toBe("comparing");
+      return result;
+    });
+
+    expect(await compareInBackground()).toEqual(
+      jasmine.objectContaining({ editor1: left, editor2: right }),
+    );
+    expect(compare).toHaveBeenCalledTimes(2);
+    expect(main.diffView).toBe(reopenedView);
+    expect(reopenedView.getNumDifferences()).toBe(2);
+    expect(display).toHaveBeenCalledTimes(1);
+    expect(terminate).toHaveBeenCalledTimes(1);
+    expect(report).toHaveBeenCalledTimes(1);
+  });
+
   it("copies many independent hunks through custom trackers with one undo", async () => {
     const original = "old\nsame\n".repeat(129);
     const expected = "new\nsame\n".repeat(129);
