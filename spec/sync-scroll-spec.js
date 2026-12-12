@@ -11,6 +11,12 @@ function buildFakeEditor(name) {
     scrollTop: 0,
     scrollLeft: 0,
     updateSyncCount: 0,
+    getScrollTop() {
+      return this.scrollTop;
+    },
+    getScrollLeft() {
+      return this.scrollLeft;
+    },
     setScrollTop(value) {
       if (value === this.scrollTop) return false;
       this.scrollTop = value;
@@ -84,11 +90,7 @@ describe("SyncScroll", () => {
     });
 
     it("does not render the other editor when the position did not move", () => {
-      left.component.setScrollTop(50);
-      expect(right.component.updateSyncCount).toBe(1);
-
-      // The follower is already there, so the echo must not schedule a render.
-      right.component.updateSyncCount = 0;
+      right.component.scrollTop = 50;
       left.component.setScrollTop(50);
       expect(right.component.updateSyncCount).toBe(0);
     });
@@ -115,6 +117,33 @@ describe("SyncScroll", () => {
       left.component.setScrollTop(90);
       expect(right.component.scrollTop).toBe(0);
     });
+
+    for (const owner of ["source", "follower"]) {
+      it(`resumes syncing when the ${owner} component is present again`, () => {
+        const view = owner === "source" ? left.editorView : right.editorView;
+        const component = spyOn(view, "getComponent").and.returnValue(null);
+        left.component.setScrollTop(90);
+        expect(right.component.scrollTop).toBe(0);
+        expect(right.component.updateSyncCount).toBe(0);
+
+        component.and.callThrough();
+        left.component.setScrollTop(120);
+        expect(right.component.scrollTop).toBe(120);
+        expect(right.component.updateSyncCount).toBe(1);
+      });
+    }
+
+    it("reports an unexpected error and unlocks subsequent synchronization", () => {
+      left.component.scrollTop = 80;
+      spyOn(lumine.workspace, "getActiveTextEditor").and.returnValue(left.editor);
+      const setTop = spyOn(right.component, "setScrollTop").and.throwError("Scroll failed");
+      expect(() => syncScroll.syncPositions()).toThrowError("Scroll failed");
+
+      setTop.and.callThrough();
+      syncScroll.syncPositions();
+      expect(right.component.scrollTop).toBe(80);
+      expect(right.component.updateSyncCount).toBe(1);
+    });
   });
 
   describe("horizontal scrolling", () => {
@@ -130,11 +159,65 @@ describe("SyncScroll", () => {
     });
 
     it("does not render the other editor when the position did not move", () => {
-      left.component.setScrollLeft(75);
-      right.component.updateSyncCount = 0;
+      right.component.scrollLeft = 75;
       left.component.setScrollLeft(75);
       expect(right.component.updateSyncCount).toBe(0);
     });
+
+    it("combines the enabled axes in one synchronous render when aligning positions", () => {
+      right.component.scrollTop = 140;
+      right.component.scrollLeft = 75;
+      spyOn(lumine.workspace, "getActiveTextEditor").and.returnValue(right.editor);
+
+      syncScroll.syncPositions();
+
+      expect(left.component.scrollTop).toBe(140);
+      expect(left.component.scrollLeft).toBe(75);
+      expect(left.component.updateSyncCount).toBe(1);
+      expect(right.component.updateSyncCount).toBe(0);
+    });
+
+    it("includes a leader change triggered by a follower notification in one render", () => {
+      const subscription = right.editorView.onDidChangeScrollTop(() => {
+        left.component.setScrollLeft(75);
+      });
+      try {
+        left.component.setScrollTop(120);
+        expect(right.component.scrollTop).toBe(120);
+        expect(right.component.scrollLeft).toBe(75);
+        expect(right.component.updateSyncCount).toBe(1);
+        expect(left.component.updateSyncCount).toBe(0);
+      } finally {
+        subscription.dispose();
+      }
+    });
+
+    it("does not apply the second axis or render if the first notification disposes the link", () => {
+      left.component.scrollTop = 120;
+      left.component.scrollLeft = 75;
+      spyOn(lumine.workspace, "getActiveTextEditor").and.returnValue(left.editor);
+      const subscription = right.editorView.onDidChangeScrollTop(() => syncScroll.dispose());
+      try {
+        syncScroll.syncPositions();
+        expect(right.component.scrollTop).toBe(120);
+        expect(right.component.scrollLeft).toBe(0);
+        expect(right.component.updateSyncCount).toBe(0);
+      } finally {
+        subscription.dispose();
+      }
+    });
+  });
+
+  it("ignores a queued listener if an earlier listener disposes the link", () => {
+    const subscription = left.editorView.onDidChangeScrollTop(() => syncScroll.dispose());
+    syncScroll = new SyncScroll(left.editor, right.editor, false);
+    try {
+      left.component.setScrollTop(120);
+      expect(right.component.scrollTop).toBe(0);
+      expect(right.component.updateSyncCount).toBe(0);
+    } finally {
+      subscription.dispose();
+    }
   });
 
   describe("syncPositions", () => {
