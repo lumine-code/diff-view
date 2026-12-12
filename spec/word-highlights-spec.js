@@ -59,6 +59,61 @@ describe("word highlights", () => {
     ]);
   });
 
+  it("uses row lengths for whole-line changes and skips only oversized detail", async () => {
+    jasmine.useRealClock();
+    const large = "x".repeat(65537);
+    const added = "😀" + "y".repeat(65534);
+    editor1.setText(`start\n${large}\n  \n${added}\nend\n`);
+    editor2.setText("start\nend\n");
+    const read = spyOn(editor1, "lineTextForBufferRow").and.callThrough();
+    await mainModule.diffEditors(editor1, editor2, {
+      autoDiff: false,
+      computeTimeout: 0,
+      ignoreWhitespace: true,
+      muteNotifications: true,
+      scrollSyncType: "None",
+    });
+    expect(mainModule.diffView.getNumDifferences()).toBe(1);
+    expect(read).not.toHaveBeenCalled();
+    expect(wordDecorations(editor2)).toEqual([]);
+    expect(wordMarkers().map((marker) => marker.getBufferRange().serialize())).toEqual([
+      [
+        [3, 0],
+        [3, added.length],
+      ],
+    ]);
+  });
+
+  it("keeps an in-flight comparison across both edit debounces and retires it on a new edit", async () => {
+    const prefix = "x".repeat(1200);
+    editor1.setText(`${prefix} old`);
+    editor2.setText(`${prefix} new`);
+    const entered = Promise.withResolvers();
+    const result = Promise.withResolvers();
+    const worker = spyOn(mainModule, "_requestWorkerComparison").and.callFake((_job, signal) => {
+      entered.resolve(signal);
+      return result.promise;
+    });
+    const pending = mainModule.diffEditors(editor1, editor2, {
+      autoDiff: true,
+      computeTimeout: 0,
+      muteNotifications: true,
+      scrollSyncType: "None",
+    });
+    const signal = await entered.promise;
+    editor1.getBuffer().emitDidStopChangingEvent();
+    editor2.getBuffer().emitDidStopChangingEvent();
+    expect(worker).toHaveBeenCalledTimes(1);
+    expect(signal.aborted).toBeFalse();
+    editor2.setText(editor1.getText());
+    expect(signal.aborted).toBeTrue();
+    editor2.getBuffer().emitDidStopChangingEvent();
+    result.resolve([{ removed: [[0, 3]], added: [[0, 3]] }]);
+    await pending;
+    expect(mainModule.diffView.getNumDifferences()).toBe(0);
+    expect(wordMarkers()).toEqual([]);
+  });
+
   it("replaces the previous word markers before publishing a recomputed diff", async () => {
     await startDiff();
     const oldMarkers = wordMarkers();

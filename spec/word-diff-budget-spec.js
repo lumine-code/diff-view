@@ -92,6 +92,50 @@ describe("the shared line and word diff budget", () => {
     expectLineHighlights();
   });
 
+  it("compares each repeated pair once and applies the worker's ranges to both editors", async () => {
+    jasmine.useRealClock();
+    const prefix = "x".repeat(1200) + " 😀 ";
+    const left = `${prefix}old`;
+    const right = `${prefix}new`;
+    editor1.setText([left, "a old", "same", left, "a old", "a old"].join("\n"));
+    editor2.setText([right, "a new", "same", right, "a new", "a other"].join("\n"));
+    const words = spyOn(wordDiffModule, "computeWordDiff").and.callThrough();
+    const worker = spyOn(mainModule, "_requestWorkerComparison").and.callThrough();
+    await mainModule.diffEditors(editor1, editor2, {
+      autoDiff: false,
+      computeTimeout: 0,
+      muteNotifications: true,
+    });
+
+    expect(words.calls.allArgs().map(([a, b]) => [a, b])).toEqual([
+      ["a old", "a new"],
+      ["a old", "a other"],
+    ]);
+    const jobs = worker.calls.all().filter((call) => call.args[0].type === "words");
+    expect(jobs.length).toBe(1);
+    expect(jobs[0].args[0].pairs).toEqual([[left, right]]);
+    expect(await jobs[0].returnValue).toEqual([
+      {
+        removed: [[prefix.length, left.length]],
+        added: [[prefix.length, right.length]],
+      },
+    ]);
+    for (const editor of [editor1, editor2]) {
+      const positions = editor
+        .getDecorations({ type: "highlight" })
+        .filter((decoration) => /diff-view-word-/.test(decoration.getProperties().class))
+        .map((decoration) => decoration.getMarker().getStartBufferPosition().toArray())
+        .sort(([a], [b]) => a - b);
+      expect(positions).toEqual([
+        [0, prefix.length],
+        [1, 2],
+        [3, prefix.length],
+        [4, 2],
+        [5, 2],
+      ]);
+    }
+  });
+
   it("publishes the line comparison before computing detailed changes to a hard word pair", async () => {
     jasmine.useRealClock();
     const left = Array.from({ length: 430 }, (_, i) => `before${i}`).join(" ");
