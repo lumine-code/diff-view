@@ -53,6 +53,43 @@ describe("diff-view Git read requests", () => {
     expect(main.diffView._editorDiffExtender2.getEditor().getText()).toBe("from Git\r\n");
   });
 
+  it("uses a supplied editor without enumerating the workspace", async () => {
+    const scan = spyOn(lumine.workspace, "getTextEditors").and.callThrough();
+    const lookup = spyOn(lumine.workspace, "getTextEditorsForPath").and.callThrough();
+    const request = { id: main.diffRequestId };
+    const pair = await main._getEditorsForGitDiff(editor.getPath(), "previous\n", request, editor);
+    try {
+      expect(pair.editor1).toBe(editor);
+      expect(scan).not.toHaveBeenCalled();
+      expect(lookup).not.toHaveBeenCalled();
+    } finally {
+      main._cleanUpCreatedEditors(pair);
+    }
+    expect(editor.isDestroyed()).toBeFalse();
+  });
+
+  it("leaves an existing blank editor untouched during quick comparison", async () => {
+    const blank = lumine.workspace.buildTextEditor();
+    lumine.workspace.paneForItem(editor).splitRight({ items: [blank] });
+    try {
+      await main.diffPanes(null, null, { autoDiff: false, muteNotifications: true });
+      expect(repository.getFileAtRevision).not.toHaveBeenCalled();
+      expect(blank.getText()).toBe("");
+      main.disable();
+      expect(blank.isDestroyed()).toBeFalse();
+    } finally {
+      blank.destroy();
+    }
+  });
+
+  it("closes a pristine generated Git fallback after use", async () => {
+    editor.setText("working copy\r\n");
+    const result = await main.diffPanes(null, null, { autoDiff: false, muteNotifications: true });
+    expect(result.editor2.getText()).toBe("from Git\r\n");
+    main.disable();
+    expect(result.editor2.isDestroyed()).toBeTrue();
+  });
+
   it("aborts a disabled Git comparison and ignores its late read failure", async () => {
     const read = deferred();
     repository.getFileAtRevision.and.returnValue(read.promise);
@@ -168,5 +205,8 @@ describe("diff-view Git read requests", () => {
     await comparing;
     expect(main.diffView._editorDiffExtender2.getEditor()).toBe(scratch);
     expect(scratch.getText()).toBe("typed while Git was loading\n");
+    main.disable();
+    expect(scratch.isDestroyed()).toBeFalse();
+    scratch.destroy();
   });
 });

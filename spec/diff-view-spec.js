@@ -358,6 +358,69 @@ describe("diff-view", () => {
       expect(lumine.workspace.paneForItem(right.editor)).not.toBeNull();
     });
 
+    it("drops the original saved snapshot after a round trip through another path", async () => {
+      const { editor, filePath } = await openSavedFile("before.txt", "saved\n");
+      const gate = Promise.withResolvers();
+      spyOn(TextBuffer, "load").and.returnValue(gate.promise);
+      const pending = mainModule.diffWithSavedFile();
+      const snapshot = new TextBuffer({ text: "obsolete\n" });
+      editor.getBuffer().setPath(path.join(tempDir, "other.txt"));
+      editor.getBuffer().setPath(filePath);
+      gate.resolve(snapshot);
+      expect(await pending).toBeNull();
+      expect(snapshot.isDestroyed()).toBeTrue();
+      expect(mainModule.diffView).toBeNull();
+    });
+
+    it("does not adopt an unrelated editor returned from a path opener", async () => {
+      const source = await openSavedFile("source.txt", "left\n");
+      const other = await openSavedFile("unrelated.txt", "right\n");
+      other.editor.setText("unrelated edits\n");
+      const pane = lumine.workspace.paneForItem(source.editor);
+      pane.activateItem(source.editor);
+      const event = treeTarget(path.join(tempDir, "requested.txt"));
+      spyOn(lumine.workspace, "open").and.resolveTo(other.editor);
+      spyOn(lumine.notifications, "addWarning");
+      expect(await mainModule.diffPanes(event)).toBeNull();
+      expect(other.editor.isDestroyed()).toBeFalse();
+      expect(other.editor.getText()).toBe("unrelated edits\n");
+      expect(lumine.workspace.paneForItem(other.editor)).toBe(pane);
+    });
+
+    it("keeps the user's edits if the comparison is cancelled while its runtime loads", async () => {
+      await openSavedFile("left.txt", "left\n");
+      const rightPath = path.join(tempDir, "right.txt");
+      fs.writeFileSync(rightPath, "right\n");
+      const gate = Promise.withResolvers();
+      const load = spyOn(mainModule, "loadRuntime").and.returnValue(gate.promise);
+      const pending = mainModule.diffPanes(treeTarget(rightPath));
+      try {
+        await pollUntil(() => load.calls.any());
+        const [right] = lumine.workspace.getTextEditorsForPath(rightPath);
+        tempEditors.push(right);
+        right.setText("my unsaved changes\n");
+        mainModule.disable();
+        expect(right.isDestroyed()).toBeFalse();
+        expect(right.getText()).toBe("my unsaved changes\n");
+      } finally {
+        gate.resolve();
+        await pending;
+      }
+    });
+
+    it("keeps a tab renamed back to the same spelling after the comparison starts", async () => {
+      await openSavedFile("left.txt", "left\n");
+      const target = path.join(tempDir, "target.txt");
+      fs.writeFileSync(target, "right\n");
+      await mainModule.diffPanes(treeTarget(target), null, { autoDiff: false });
+      const { editor2 } = comparedEditors();
+      tempEditors.push(editor2);
+      editor2.getBuffer().setPath(path.join(tempDir, "next.txt"));
+      editor2.getBuffer().setPath(target);
+      mainModule.disable();
+      expect(editor2.isDestroyed()).toBeFalse();
+    });
+
     it("keeps a created comparison tab when it becomes the next target", async () => {
       const { editor: sourceEditor } = await openSavedFile("tab-source.txt", "source\n");
       const targetPath = path.join(tempDir, "tab-target.txt");
