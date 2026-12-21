@@ -4,7 +4,9 @@ A split pane diff tool.
 
 Compare files side-by-side with synchronized scrolling, soft-wrap support, git integration, and context menus.
 
-Quick line comparisons finish in the window. Comparisons within the text and line limits that exceed the quick pass run in a worker and keep the window responsive during exact alignment. Large comparisons use immutable text snapshots and yield during normalization and comparison. Shared prefixes and suffixes narrow detailed comparison to the changed region. When that region exceeds the detail budget, the footer labels a grouped difference covering all changed text. Copying the group remains exact and undoable. Expensive word comparisons run in the worker after line highlights appear. Word detail is omitted for grouped regions, lines longer than 65,536 UTF-16 units and comparisons that exceed the remaining timeout. EOL style and trailing newline differences remain ignored, and Ignore Whitespace retains line-trimming semantics. Superseded comparisons stop before publishing results. Copy preserves the source fragment's line endings without converting it into a single string.
+Comparisons follow the shared Git diff algorithm for revisions, saved files and editor buffers. Changing the algorithm refreshes the comparison. Small unambiguous edits finish in the window. The editor runs more expensive line matching outside the window and cancels superseded comparisons.
+
+Large comparisons use immutable snapshots and narrow the work to the changed region. When the detail budget is exceeded, the footer labels a grouped difference covering all changed text. Copying the group remains exact and undoable. Expensive word comparisons run in a worker after line highlights appear. Word detail is omitted for grouped regions, lines longer than 65,536 UTF-16 units and comparisons that exceed the remaining timeout. EOL style and trailing newline differences remain ignored, and Ignore Whitespace trims each line. Copy preserves the source fragment's line endings without converting it into a single string.
 
 ## Features
 

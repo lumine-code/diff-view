@@ -77,6 +77,50 @@ describe("Source-backed comparison", () => {
       computeSourceDiff(left, right, false, 0, () => ++checks < 2),
     ).toBeRejectedWith(jasmine.objectContaining({ name: "AbortError" }));
   });
+
+  it("keeps sparse edits separate across forty thousand lines without reading the whole source", async () => {
+    const text = Array.from(
+      { length: 40000 },
+      (_, i) => `const row_${i} = compute(value, 200);\n`,
+    ).join("");
+    const left = source(text);
+    const right = source(
+      text.replace("row_1000 ", "row_edited ").replace("row_37000 ", "row_last "),
+    );
+    const original = left.constructor.prototype.toString;
+    spyOn(left.constructor.prototype, "toString").and.callFake(function () {
+      expect(this.length).toBeLessThan(text.length);
+      return original.call(this);
+    });
+    for (const trim of [false, true]) {
+      const result = await computeSourceDiff(left, right, trim, 0);
+      expect(result.chunks).toEqual(
+        [1000, 37000].map((row) => ({
+          oldLineStart: row,
+          oldLineEnd: row + 1,
+          newLineStart: row,
+          newLineEnd: row + 1,
+        })),
+      );
+    }
+  });
+
+  it("trims complete blocks and oversized individual rows without losing the following line", async () => {
+    const longLine = " ".repeat(110000) + "value" + "\t".repeat(90000);
+    const left = source("  first   \n".repeat(8000) + longLine + "\n  next \n");
+    const right = source("first\n".repeat(8000) + "value\nnext\n");
+    expect((await computeSourceDiff(left, right, true, 0)).chunks).toEqual([]);
+  });
+
+  it("groups a dense alignment before creating thousands of editor markers", async () => {
+    const left = source("before\nsame\n".repeat(3000));
+    const right = source("after\nsame\n".repeat(3000));
+    const result = await computeSourceDiff(left, right, false, 0);
+    expect(result.grouped).toBeTrue();
+    expect(result.chunks).toEqual([
+      { oldLineStart: 0, newLineStart: 0, oldLineEnd: 5999, newLineEnd: 5999 },
+    ]);
+  });
 });
 
 describe("Large source comparison integration", () => {
@@ -107,6 +151,70 @@ describe("Large source comparison integration", () => {
   function differentText(prefix) {
     return Array.from({ length: 200 }, (_, index) => `${prefix} ${index}\n`).join("");
   }
+
+  it("can still compare independent editors when the Git executable is missing", async () => {
+    left.setText(differentText("before"));
+    right.setText(differentText("after"));
+    const error = Object.assign(new Error("Missing Git"), {
+      gitCode: "ERR_GIT_EXECUTABLE_NOT_FOUND",
+    });
+    const compare = spyOn(lumine.repositories, "compareText").and.rejectWith(error);
+    await compareInBackground();
+    expect(compare).toHaveBeenCalledTimes(1);
+    expect(main.diffView.getNumDifferences()).toBe(1);
+  });
+
+  it("aborts an in-flight host comparison and rejects its late result after editing", async () => {
+    left.setText(differentText("before"));
+    right.setText(differentText("after"));
+    const started = Promise.withResolvers();
+    const pending = Promise.withResolvers();
+    spyOn(lumine.repositories, "compareText").and.callFake((_a, _b, { signal }) => {
+      started.resolve(signal);
+      return pending.promise;
+    });
+    const comparison = compareInBackground();
+    const signal = await started.promise;
+    right.setText("fresh\n");
+    expect(signal.aborted).toBeTrue();
+    pending.resolve([{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1 }]);
+    await comparison;
+    expect(main.diffView.getNumDifferences()).toBe(0);
+  });
+
+  it("redraws an ambiguous comparison when the shared Git algorithm changes", async () => {
+    const text = await lumine.packages.activatePackage("language-text");
+    await text.resourceLoadPromise;
+    const grammar = lumine.grammars.grammarForScopeName("text.plain");
+    for (const editor of [left, right]) lumine.grammars.assignGrammar(editor, grammar);
+    const blocks = (count, label) =>
+      Array.from({ length: count }, (_, i) => ["", "text(", label + i, ")"]).flat();
+    const section = Array.from({ length: 10 }, (_, i) => "section " + i);
+    const start = ["preamble", "start"];
+    left.setText([...start, ...section, ...blocks(8, "old"), "last", ""].join("\n"));
+    right.setText(
+      [...start, ...blocks(8, "inserted"), ...section, ...blocks(2, "new"), "last", ""].join("\n"),
+    );
+    const previous = lumine.config.get("git.diffAlgorithm");
+    try {
+      lumine.config.set("git.diffAlgorithm", "myers");
+      await compareInBackground();
+      expect(main.diffView._chunks[0].oldLineEnd).toBeGreaterThan(2);
+      lumine.config.set("git.diffAlgorithm", "patience");
+      await conditionPromise(() => main.diffView?._chunks[0]?.newLineEnd === 34);
+      expect(main.diffView._chunks[0]).toEqual(
+        jasmine.objectContaining({
+          oldLineStart: 2,
+          oldLineEnd: 2,
+          newLineStart: 2,
+          newLineEnd: 34,
+        }),
+      );
+    } finally {
+      main.disable();
+      lumine.config.set("git.diffAlgorithm", previous);
+    }
+  });
 
   it("keeps the renderer available during an exact comparison of small, mostly different files", async () => {
     const leftText = differentText("before") + "  anchor\r\n" + differentText("old");

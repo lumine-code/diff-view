@@ -33,6 +33,30 @@ describe("diff-view Git read requests", () => {
     if (!editor.isDestroyed()) editor.destroy();
   });
 
+  it("aligns Git revisions in baseline order and maps insertions back to the left pane", async () => {
+    const base = "header\nrepeat\nrepeat\nend\n";
+    const live = "header\nrepeat\nrepeat\nrepeat\nend\n";
+    editor.setText(live);
+    repository.getFileAtRevision.and.resolveTo(base);
+    const compare = spyOn(lumine.repositories, "compareText").and.resolveTo([
+      { oldStart: 4, oldLines: 0, newStart: 4, newLines: 1 },
+    ]);
+    await main.diffGit(undefined, "HEAD~1");
+    expect(compare).toHaveBeenCalledTimes(1);
+    const [before, after, options] = compare.calls.first().args;
+    expect(before).toBe(base);
+    expect(after).toBe(live);
+    expect(options.repository).toBe(repository);
+    expect(main.diffView._chunks[0]).toEqual(
+      jasmine.objectContaining({
+        oldLineStart: 3,
+        oldLineEnd: 4,
+        newLineStart: 3,
+        newLineEnd: 3,
+      }),
+    );
+  });
+
   it("resolves the dispatch target authoritatively and holds its repository until the read finishes", async () => {
     const read = deferred();
     repository.getFileAtRevision.and.returnValue(read.promise);
