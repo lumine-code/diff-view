@@ -38,6 +38,52 @@ describe("view zone alignment", () => {
     editor2.component.updateSync();
   }
 
+  it("balances the first resized frame with no debounce on either side", async () => {
+    const root = lumine.workspace.getElement();
+    const previous = root.style.cssText;
+    const SyncScroll = require("../lib/sync-scroll");
+    let sync;
+    try {
+      root.style.cssText = "position:fixed;inset:0;width:1000px;height:500px";
+      for (const editor of [editor1, editor2]) {
+        editor.setSoftWrapped(true);
+        editor.getElement().setUpdatedSynchronously(false);
+      }
+      editor1.setText("word ".repeat(26) + "\nafter");
+      editor2.setText("short\nafter");
+      diffView = new DiffView({ editor1, editor2 }, () => sync?.syncPositions());
+      diffView.displayDiff(
+        computeDiff(editor1.getText(), editor2.getText(), false, 0),
+        "left",
+        false,
+        false,
+      );
+      sync = new SyncScroll(editor1, editor2, false);
+      sync.syncPositions();
+      const top = (editor) =>
+        editor.component
+          .lineComponentForRow(editor.screenRowForBufferRow(1))
+          .element.getBoundingClientRect().top;
+      for (const width of [620, 1000]) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        const oldColumn = editor1.getSoftWrapColumn();
+        const positions = await new Promise((resolve) => {
+          const observer = new ResizeObserver(() => {
+            observer.disconnect();
+            resolve([top(editor1), top(editor2)]);
+          });
+          observer.observe(root);
+          root.style.width = width + "px";
+        });
+        expect(editor1.getSoftWrapColumn()).not.toBe(oldColumn);
+        expect(positions[0]).toBeCloseTo(positions[1], 0);
+      }
+    } finally {
+      sync?.dispose();
+      root.style.cssText = previous;
+    }
+  });
+
   for (const editedSide of ["left", "right"]) {
     it(`removes stale spacers after a same-line-count edit on the ${editedSide} until a fresh comparison`, () => {
       editor1.setText("common\nextra\nend");
