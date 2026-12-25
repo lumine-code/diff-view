@@ -907,7 +907,11 @@ describe("diff-view", () => {
         Array.from({ length: 50 }, (_, i) => `line ${i}`).join("\n"),
       );
 
-      mainModule.diffEditors(editor1, editor2, { autoDiff: false, muteNotifications: true });
+      mainModule.diffEditors(editor1, editor2, {
+        autoDiff: false,
+        muteNotifications: true,
+        computeTimeout: 0,
+      });
       await pollUntil(
         () => mainModule.diffView != null && mainModule.diffView.getNumDifferences() > 0,
       );

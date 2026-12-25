@@ -1,8 +1,6 @@
 const computeDiffModule = require("../lib/compute-diff");
 
-// A pair whose every other line differs, which is the shape the diff costs the
-// most on: the algorithm is O(ND) in the number of differences, so this is what
-// the compute budget exists to bound.
+// Every other line differs, so each edit should make a separate chunk.
 function interleavedPair(differences) {
   const oldLines = [];
   const newLines = [];
@@ -108,19 +106,17 @@ describe("compute-diff", () => {
   });
 
   describe("the compute budget", () => {
-    // The diff runs in the window, so the budget is what stands between a
-    // pathological pair and a frozen window. Both cases use the same fixture so
-    // the only variable is the budget itself.
-
-    // jsdiff spends the budget against Date.now, which the harness freezes.
     beforeEach(() => jasmine.useRealClock());
 
-    it("returns null rather than running past the budget", () => {
-      const [oldText, newText] = interleavedPair(500);
-      expect(computeDiffModule.computeDiff(oldText, newText, false, 1)).toBe(null);
+    it("returns null when the search exhausts its time budget", () => {
+      // Reordering preserves the tokens on both sides and requires a search.
+      let now = 0;
+      spyOn(Date, "now").and.callFake(() => (now += 2));
+      expect(computeDiffModule.computeDiff("a\nb\n", "b\na\n", false, 1)).toBeNull();
+      expect(computeDiffModule.computeDiff("a\nb\n", "b\na\n", false, 0).chunks).toHaveSize(2);
     });
 
-    it("takes zero as no limit and finishes the same pair", () => {
+    it("takes zero as no limit and finishes an interleaved comparison", () => {
       const [oldText, newText] = interleavedPair(500);
       const result = computeDiffModule.computeDiff(oldText, newText, false, 0);
       expect(result).not.toBe(null);

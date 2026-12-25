@@ -12,27 +12,29 @@ function source(text) {
 describe("Source-backed comparison", () => {
   beforeEach(() => jasmine.useRealClock());
 
-  it("preserves line comparison semantics, whitespace policy and clipped offsets", async () => {
-    const values = [
-      "",
-      "a",
-      "a\nb\nc\n",
-      "a\nx\nc\n",
-      "a\nb\n",
-      "a\n    b\n",
-      "a\r\nb\r\n",
-      "\n\na\n\n",
-      "😀\nx\n",
-    ];
-    for (const left of values)
-      for (const right of values)
+  const values = [
+    "",
+    "a",
+    "a\nb\nc\n",
+    "a\nx\nc\n",
+    "a\nb\n",
+    "a\n    b\n",
+    "a\r\nb\r\n",
+    "\n\na\n\n",
+    "😀\nx\n",
+  ];
+  for (const left of values) {
+    for (const right of values) {
+      it(`preserves line comparison semantics for ${JSON.stringify([left, right])}`, async () => {
         for (const trim of [true, false]) {
           const actual = await computeSourceDiff(source(left), source(right), trim, 0);
           expect(actual.chunks)
             .withContext(JSON.stringify([left, right, trim]))
             .toEqual(computeDiff(left, right, trim, 0).chunks);
         }
-  });
+      });
+    }
+  }
 
   it("normalizes CRLF split between source chunks and groups lone-CR changes in real buffer rows", async () => {
     const prefix = source("x".repeat(65535) + "\r");
@@ -336,7 +338,11 @@ describe("Large source comparison integration", () => {
     const expected = "new\nsame\n".repeat(129);
     left.setText(expected);
     right.setText(original);
-    await main.diffEditors(left, right, { autoDiff: false, muteNotifications: true });
+    await main.diffEditors(left, right, {
+      autoDiff: false,
+      muteNotifications: true,
+      computeTimeout: 0,
+    });
     expect(main.diffView._chunks.length).toBe(129);
     for (const chunk of main.diffView._chunks) chunk.isSelected = true;
     const buffer = right.getBuffer();

@@ -69,12 +69,14 @@ describe("compute-word-diff", () => {
   });
 
   describe("the compute budget", () => {
-    // jsdiff measures its budget with Date.now, which the spec harness freezes.
     beforeEach(() => jasmine.useRealClock());
 
-    it("returns null when a long changed line spends its budget", () => {
-      const [oldText, newText] = interleavedWords(1000);
-      expect(computeWordDiff(oldText, newText, 1)).toBe(null);
+    it("returns null when the search exhausts its time budget", () => {
+      // Reordering preserves the tokens on both sides and requires a search.
+      let now = 0;
+      spyOn(Date, "now").and.callFake(() => (now += 2));
+      expect(computeWordDiff("alpha beta", "beta alpha", 1)).toBeNull();
+      expect(computeWordDiff("alpha beta", "beta alpha", 0)).not.toBeNull();
     });
 
     it("takes zero as no limit", () => {
