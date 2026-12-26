@@ -3,12 +3,6 @@ const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const path = require("node:path");
 
-function deferred() {
-  let resolve;
-  const promise = new Promise((accept) => (resolve = accept));
-  return { promise, resolve };
-}
-
 describe("Diff View native runtime", () => {
   let main;
   beforeEach(async () => {
@@ -76,8 +70,8 @@ describe("Diff View native runtime", () => {
 
   it("does not mutate editors or construct a diff after cancellation during import", async (t) => {
     const pair = await editors();
-    const importing = deferred();
-    const started = deferred();
+    const importing = Promise.withResolvers();
+    const started = Promise.withResolvers();
     const runtime = await main.loadRuntime();
     t.mock.method(main, "loadRuntime", () => {
       started.resolve();
@@ -98,8 +92,8 @@ describe("Diff View native runtime", () => {
   it("discards a superseded import and compares the latest buffer contents", async (t) => {
     const pair = await editors();
     const runtime = await main.loadRuntime();
-    const importing = deferred();
-    const started = deferred();
+    const importing = Promise.withResolvers();
+    const started = Promise.withResolvers();
     const load = t.mock.method(main, "loadRuntime", () => {
       started.resolve();
       return importing.promise;
@@ -121,8 +115,8 @@ describe("Diff View native runtime", () => {
     const pair = await editors();
     const oldMain = main;
     const runtime = await main.loadRuntime();
-    const importing = deferred();
-    const started = deferred();
+    const importing = Promise.withResolvers();
+    const started = Promise.withResolvers();
     t.mock.method(main, "loadRuntime", () => {
       started.resolve();
       return importing.promise;

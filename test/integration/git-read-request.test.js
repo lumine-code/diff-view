@@ -4,15 +4,6 @@ const { isDeepStrictEqual } = require("node:util");
 const path = require("path");
 const { Disposable } = require("lumine");
 
-function deferred() {
-  let resolve, reject;
-  const promise = new Promise((finish, fail) => {
-    resolve = finish;
-    reject = fail;
-  });
-  return { promise, resolve, reject };
-}
-
 describe("diff-view Git read requests", () => {
   let main, editor, repository, resolver, releases;
   beforeEach(async (t) => {
@@ -63,7 +54,7 @@ describe("diff-view Git read requests", () => {
   });
 
   it("resolves the dispatch target authoritatively and holds its repository until the read finishes", async () => {
-    const read = deferred();
+    const read = Promise.withResolvers();
     const mockResult2 = read.promise;
     repository.getFileAtRevision.mock.mockImplementation(() => mockResult2);
     const comparing = main.diffGit({ target: lumine.views.getView(editor) });
@@ -123,7 +114,7 @@ describe("diff-view Git read requests", () => {
   });
 
   it("aborts a disabled Git comparison and ignores its late read failure", async (t) => {
-    const read = deferred();
+    const read = Promise.withResolvers();
     const mockResult3 = read.promise;
     repository.getFileAtRevision.mock.mockImplementation(() => mockResult3);
     const error = t.mock.method(lumine.notifications, "addError", () => {});
@@ -142,7 +133,7 @@ describe("diff-view Git read requests", () => {
   });
 
   it("cancels discovery before retaining or reading an obsolete editor path", async () => {
-    const discovery = deferred();
+    const discovery = Promise.withResolvers();
     const mockResult4 = discovery.promise;
     resolver.mock.mockImplementation(() => mockResult4);
     const comparing = main.diffGit();
@@ -155,7 +146,7 @@ describe("diff-view Git read requests", () => {
   });
 
   it("supersedes an in-flight Git read with a newer comparison without applying stale text", async () => {
-    const read = deferred();
+    const read = Promise.withResolvers();
     repository.getFileAtRevision.mock.mockImplementation(
       globalThis.mockResult.sequence([read.promise, Promise.resolve("new Git text\n")]),
     );
@@ -192,7 +183,7 @@ describe("diff-view Git read requests", () => {
   });
 
   it("aborts a quick Git fallback when its pending comparison is disabled", async () => {
-    const read = deferred();
+    const read = Promise.withResolvers();
     repository.getFileAtRevision.mock.mockImplementation((_file, _revision, { signal }) => {
       signal.addEventListener("abort", () => read.reject(new Error("aborted")), { once: true });
       return read.promise;
@@ -209,7 +200,7 @@ describe("diff-view Git read requests", () => {
   });
 
   it("aborts a repository read when its editor changes path", async () => {
-    const read = deferred();
+    const read = Promise.withResolvers();
     const mockResult5 = read.promise;
     repository.getFileAtRevision.mock.mockImplementation(() => mockResult5);
     const comparing = main.diffGit();
@@ -224,7 +215,7 @@ describe("diff-view Git read requests", () => {
   });
 
   it("does not reopen a comparison when a Git read completes after package deactivation", async () => {
-    const read = deferred();
+    const read = Promise.withResolvers();
     const mockResult6 = read.promise;
     repository.getFileAtRevision.mock.mockImplementation(() => mockResult6);
     const comparing = main.diffGit();
@@ -240,7 +231,7 @@ describe("diff-view Git read requests", () => {
   });
 
   it("keeps text entered into the blank side while its Git fallback is loading", async () => {
-    const read = deferred();
+    const read = Promise.withResolvers();
     const mockResult7 = read.promise;
     repository.getFileAtRevision.mock.mockImplementation(() => mockResult7);
     const comparing = main.diffPanes(null, null, { autoDiff: false, muteNotifications: true });
