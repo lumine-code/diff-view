@@ -157,10 +157,7 @@ describe("diff-view Git read requests", () => {
   it("supersedes an in-flight Git read with a newer comparison without applying stale text", async () => {
     const read = deferred();
     repository.getFileAtRevision.mock.mockImplementation(
-      (
-        (values) => () =>
-          values.shift()
-      )([read.promise, Promise.resolve("new Git text\n")]),
+      globalThis.mockResult.sequence([read.promise, Promise.resolve("new Git text\n")]),
     );
     const first = main.diffGit();
     await conditionPromise(() => repository.getFileAtRevision.mock.callCount() > 0);
