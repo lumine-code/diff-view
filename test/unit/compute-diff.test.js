@@ -113,12 +113,7 @@ describe("compute-diff", () => {
       let now = 0;
       t.mock.method(Date, "now", () => (now += 2));
       assert.equal(computeDiffModule.computeDiff("a\nb\n", "b\na\n", false, 1), null);
-      assert.equal(
-        ((item) => item.size ?? item.length ?? Object.keys(item).length)(
-          computeDiffModule.computeDiff("a\nb\n", "b\na\n", false, 0).chunks,
-        ),
-        2,
-      );
+      assert.equal(computeDiffModule.computeDiff("a\nb\n", "b\na\n", false, 0).chunks.length, 2);
     });
 
     it("takes zero as no limit and finishes an interleaved comparison", () => {
