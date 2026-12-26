@@ -114,7 +114,7 @@ describe("word highlights", () => {
     editor2.getBuffer().emitDidStopChangingEvent();
     result.resolve([{ removed: [[0, 3]], added: [[0, 3]] }]);
     await pending;
-    assert.ok(mainModule.diffView.getNumDifferences() === 0);
+    assert.equal(mainModule.diffView.getNumDifferences(), 0);
     assert.deepEqual(wordMarkers(), []);
   });
 
@@ -225,7 +225,7 @@ describe("word highlights", () => {
     assert.deepEqual(wordDecorations(editor2), []);
 
     mainModule.updateDiff({ editor1, editor2 });
-    assert.ok(mainModule.diffView.getNumDifferences() === 0);
+    assert.equal(mainModule.diffView.getNumDifferences(), 0);
   });
 
   it("clears stale word highlights after an edit with Auto Diff disabled", async () => {

@@ -5,23 +5,6 @@ const os = require("node:os");
 const path = require("node:path");
 const { CompositeDisposable, Disposable, TextBuffer } = require("lumine");
 
-// Wait for the editors opened by the comparison to render.
-function pollUntil(condition, timeoutMs = 15000) {
-  const start = performance.now();
-  return new Promise((resolve, reject) => {
-    const check = () => {
-      if (condition()) {
-        resolve();
-      } else if (performance.now() - start > timeoutMs) {
-        reject(new Error("Timed out waiting for condition"));
-      } else {
-        requestAnimationFrame(check);
-      }
-    };
-    check();
-  });
-}
-
 describe("diff-view", () => {
   let workspaceElement, mainModule;
 
@@ -191,7 +174,11 @@ describe("diff-view", () => {
       const { editor, filePath } = await openSavedFile("removed.txt", "saved\n");
       editor.setText("kept in buffer\n");
       fs.unlinkSync(filePath);
-      editor.getBuffer().setFileState("removed");
+      await globalThis.conditionPromise(
+        () => editor.getBuffer().getFileState() === "removed",
+        "the file watcher to observe deletion",
+      );
+      await editor.whenGrammarSettled();
       const resolveForPathResult = Promise.resolve({
         getFileAtRevision: () => Promise.resolve("git head\n"),
       });
@@ -203,6 +190,7 @@ describe("diff-view", () => {
 
       await mainModule.diffWithSavedFile();
 
+      assert.equal(comparedEditors().editor1.getText(), "kept in buffer\n");
       assert.equal(comparedEditors().editor2.getText(), "");
       assert.equal(repositoryForPath.mock.callCount(), 0);
       assert.equal(mainModule.diffView.getNumDifferences(), 1);
@@ -406,7 +394,7 @@ describe("diff-view", () => {
       const load = t.mock.method(mainModule, "loadRuntime", () => loadRuntimeResult);
       const pending = mainModule.diffPanes(treeTarget(t, rightPath));
       try {
-        await pollUntil(() => load.mock.callCount() > 0);
+        await globalThis.waitForFrames(() => load.mock.callCount() > 0);
         const [right] = lumine.workspace.getTextEditorsForPath(rightPath);
         tempEditors.push(right);
         right.setText("my unsaved changes\n");
@@ -723,7 +711,7 @@ describe("diff-view", () => {
         turnOffSoftWrap: true,
         muteNotifications: true,
       });
-      await pollUntil(() => setupGitRepo.mock.callCount() === 1);
+      await globalThis.waitForFrames(() => setupGitRepo.mock.callCount() === 1);
 
       editor1.setSoftWrapped(true);
       mainModule.disable();
@@ -759,7 +747,7 @@ describe("diff-view", () => {
       );
 
       mainModule.diffEditors(editor1, editor2, { autoDiff: false, muteNotifications: true });
-      await pollUntil(
+      await globalThis.waitForFrames(
         () => mainModule.diffView != null && mainModule.diffView.getNumDifferences() === 2,
       );
 
@@ -785,7 +773,7 @@ describe("diff-view", () => {
     it("closes the center document from a footer control while retaining its diff", async () => {
       const { editor1, editor2 } = await openEditorsSideBySide("one\ntwo\n", "one\nfoo\n");
       mainModule.diffEditors(editor1, editor2, { autoDiff: false, muteNotifications: true });
-      await pollUntil(() => mainModule.footerView != null);
+      await globalThis.waitForFrames(() => mainModule.footerView != null);
       const footer = mainModule.footerView;
       const closingEditor = await lumine.workspace.open();
 
@@ -805,7 +793,7 @@ describe("diff-view", () => {
       const { editor1, editor2 } = await openEditorsSideBySide("one\ntwo\n", "one\nfoo\n");
 
       mainModule.diffEditors(editor1, editor2, { autoDiff: false, muteNotifications: true });
-      await pollUntil(
+      await globalThis.waitForFrames(
         () =>
           workspaceElement.querySelector(".diff-view-ui .num-diff-value") != null &&
           workspaceElement.querySelector(".diff-view-ui .num-diff-value").textContent === "1",
@@ -838,7 +826,7 @@ describe("diff-view", () => {
           muteNotifications: true,
           computeTimeout: 1,
         });
-        await pollUntil(
+        await globalThis.waitForFrames(
           () =>
             workspaceElement.querySelector(".diff-view-ui .num-diff-text")?.textContent ===
             "too many differences",
@@ -848,8 +836,8 @@ describe("diff-view", () => {
           workspaceElement.querySelector(".diff-view-ui .num-diff-value").textContent,
           "",
         );
-        assert.ok(editor1.getDecorations({ type: "line" }).length === 0);
-        assert.ok(editor2.getDecorations({ type: "line" }).length === 0);
+        assert.equal(editor1.getDecorations({ type: "line" }).length, 0);
+        assert.equal(editor2.getDecorations({ type: "line" }).length, 0);
       });
 
       it("warns with the budget it gave up at", async (t) => {
@@ -861,7 +849,7 @@ describe("diff-view", () => {
         );
 
         mainModule.diffEditors(editor1, editor2, { autoDiff: false, computeTimeout: 1 });
-        await pollUntil(() => warnings.length > 0);
+        await globalThis.waitForFrames(() => warnings.length > 0);
 
         assert.ok(warnings[0].includes("1ms"));
         assert.ok(warnings[0].includes("Compute Timeout"));
@@ -876,7 +864,7 @@ describe("diff-view", () => {
           muteNotifications: true,
           computeTimeout: 0,
         });
-        await pollUntil(
+        await globalThis.waitForFrames(
           () => mainModule.diffView != null && mainModule.diffView.getNumDifferences() === 500,
         );
 
@@ -888,7 +876,7 @@ describe("diff-view", () => {
       const { editor1, editor2 } = await openEditorsSideBySide("a\nb\n", "a\nc\n");
 
       mainModule.diffEditors(editor1, editor2, { autoDiff: false, muteNotifications: true });
-      await pollUntil(
+      await globalThis.waitForFrames(
         () => mainModule.diffView != null && mainModule.diffView.getNumDifferences() > 0,
       );
 
@@ -914,7 +902,7 @@ describe("diff-view", () => {
       );
 
       mainModule.diffEditors(editor1, editor2, { autoDiff: false, muteNotifications: true });
-      await pollUntil(
+      await globalThis.waitForFrames(
         () => mainModule.diffView != null && mainModule.diffView.getNumDifferences() > 0,
       );
 
@@ -937,7 +925,7 @@ describe("diff-view", () => {
         muteNotifications: true,
         computeTimeout: 0,
       });
-      await pollUntil(
+      await globalThis.waitForFrames(
         () => mainModule.diffView != null && mainModule.diffView.getNumDifferences() > 0,
       );
       await new Promise((resolve) => requestAnimationFrame(resolve));
@@ -970,7 +958,7 @@ describe("diff-view", () => {
     it("sets the flex scale on the panes rather than on their elements", async () => {
       const { editor1, editor2 } = await openEditorsSideBySide("a\nb\n", "a\nc\n");
       mainModule.diffEditors(editor1, editor2, { autoDiff: false, muteNotifications: true });
-      await pollUntil(
+      await globalThis.waitForFrames(
         () => mainModule.diffView != null && mainModule.diffView.getNumDifferences() > 0,
       );
 
@@ -1043,7 +1031,7 @@ describe("diff-view", () => {
 
       const { editor1, editor2 } = await openEditorsSideBySide("1\n2\n", "1\n3\n");
       mainModule.diffEditors(editor1, editor2, { autoDiff: false, muteNotifications: true });
-      await pollUntil(() => latest != null && latest.chunks != null);
+      await globalThis.waitForFrames(() => latest != null && latest.chunks != null);
 
       assert.equal(latest.editor1, editor1);
       assert.equal(latest.editor2, editor2);

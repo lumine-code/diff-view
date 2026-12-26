@@ -25,26 +25,22 @@ describe("diff navigation scrolling", () => {
 
   it("reveals both navigation destinations through the shared zone", () => {
     display._selectChunk(0, true, false);
-    assert.deepEqual(
-      left.setCursorBufferPosition.mock.calls.map((call) => call.arguments),
-      [[[3, 0], { autoscroll: false }]],
-    );
-    assert.deepEqual(
-      left.scrollToBufferPosition.mock.calls.map((call) => call.arguments),
-      [[[3, 0], { mode: "zone" }]],
-    );
-    assert.deepEqual(
-      right.scrollToBufferPosition.mock.calls.map((call) => call.arguments),
-      [[[8, 0], { mode: "zone" }]],
-    );
+    assert.deepEqual(globalThis.callArgs(left.setCursorBufferPosition), [
+      [[3, 0], { autoscroll: false }],
+    ]);
+    assert.deepEqual(globalThis.callArgs(left.scrollToBufferPosition), [
+      [[3, 0], { mode: "zone" }],
+    ]);
+    assert.deepEqual(globalThis.callArgs(right.scrollToBufferPosition), [
+      [[8, 0], { mode: "zone" }],
+    ]);
   });
 
   it("lets pixel synchronization reveal the follower without a second request", () => {
     display._selectChunk(0, true, true);
-    assert.deepEqual(
-      left.scrollToBufferPosition.mock.calls.map((call) => call.arguments),
-      [[[3, 0], { mode: "zone" }]],
-    );
+    assert.deepEqual(globalThis.callArgs(left.scrollToBufferPosition), [
+      [[3, 0], { mode: "zone" }],
+    ]);
     assert.equal(right.scrollToBufferPosition.mock.callCount(), 0);
   });
 

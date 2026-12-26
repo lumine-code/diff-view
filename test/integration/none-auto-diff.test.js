@@ -34,6 +34,32 @@ describe("Automatic comparison with None", () => {
     });
   const stopped = (editor) => editor.getBuffer().emitDidStopChangingEvent();
 
+  it("finishes an explicit comparison when an unchanged None buffer finishes debouncing", async (t) => {
+    lumine.grammars.assignGrammar(left, lumine.grammars.nullGrammar);
+    const entered = Promise.withResolvers();
+    const result = Promise.withResolvers();
+    t.mock.method(runtime, "computeDiff", () => null);
+    t.mock.method(main, "_requestWorkerComparison", (_job, signal) => {
+      entered.resolve(signal);
+      return result.promise;
+    });
+    t.mock.method(lumine.repositories, "compareText", async () => [
+      { oldStart: 1, oldLines: 1, newStart: 1, newLines: 1 },
+    ]);
+
+    const pending = compare();
+    const signal = await entered.promise;
+    stopped(left);
+    stopped(right);
+    result.resolve(["before\n", "after\n"]);
+    await pending;
+    assert.equal(signal.aborted, false);
+    assert.equal(main.diffView.getNumDifferences(), 1);
+    left.setText("changed\n");
+    stopped(left);
+    assert.equal(main.diffView.getNumDifferences(), 0);
+  });
+
   it("keeps explicit initial None comparison but refuses automatic text/config reads", async (t) => {
     lumine.grammars.assignGrammar(left, lumine.grammars.nullGrammar);
     await compare();
@@ -45,7 +71,7 @@ describe("Automatic comparison with None", () => {
     lumine.config.set("diff-view.diffWords", !lumine.config.get("diff-view.diffWords"));
     assert.equal(readLeft.mock.callCount(), 0);
     assert.equal(readRight.mock.callCount(), 0);
-    assert.ok(main.diffView.getNumDifferences() === 0);
+    assert.equal(main.diffView.getNumDifferences(), 0);
     assert.equal(main.syncScroll, null);
     assert.equal(main.isEnabled, true);
     await compare();
@@ -58,7 +84,7 @@ describe("Automatic comparison with None", () => {
     const readLeft = t.mock.method(left, "getText");
     const readRight = t.mock.method(right, "getText");
     lumine.grammars.assignGrammar(left, lumine.grammars.nullGrammar);
-    assert.ok(main.diffView.getNumDifferences() === 0);
+    assert.equal(main.diffView.getNumDifferences(), 0);
     assert.equal(main.syncScroll, null);
     right.setText("before\n");
     stopped(right);
@@ -66,11 +92,11 @@ describe("Automatic comparison with None", () => {
     lumine.grammars.assignGrammar(left, grammar);
     assert.equal(readLeft.mock.callCount(), 0);
     assert.equal(readRight.mock.callCount(), 0);
-    assert.ok(main.diffView.getNumDifferences() === 0);
+    assert.equal(main.diffView.getNumDifferences(), 0);
     lumine.grammars.assignGrammar(right, grammar);
     assert.equal(readLeft.mock.callCount(), 1);
     assert.equal(readRight.mock.callCount(), 1);
-    assert.ok(main.diffView.getNumDifferences() === 0);
+    assert.equal(main.diffView.getNumDifferences(), 0);
     assert.equal(left.getBuffer().getText(), "before\n");
     assert.equal(right.getBuffer().getText(), "before\n");
     right.setText("resumed\n");
@@ -83,7 +109,7 @@ describe("Automatic comparison with None", () => {
     const readLeft = t.mock.method(left, "getText");
     const readRight = t.mock.method(right, "getText");
     lumine.grammars.assignGrammar(right, lumine.grammars.nullGrammar);
-    assert.ok(main.diffView.getNumDifferences() === 0);
+    assert.equal(main.diffView.getNumDifferences(), 0);
     lumine.grammars.assignGrammar(right, grammar);
     stopped(right);
     assert.equal(readLeft.mock.callCount(), 0);
@@ -95,7 +121,7 @@ describe("Automatic comparison with None", () => {
   it("cannot overwrite a fresh same-grammar comparison after a source-read callback round trip", async (t) => {
     left.setText("after\n");
     await compare();
-    assert.ok(main.diffView.getNumDifferences() === 0);
+    assert.equal(main.diffView.getNumDifferences(), 0);
     const read = left.getText.bind(left);
     let replace = true;
     t.mock.method(left, "getText", () => {
@@ -128,7 +154,7 @@ describe("Automatic comparison with None", () => {
       return result;
     });
     stopped(left);
-    assert.ok(main.diffView.getNumDifferences() === 0);
+    assert.equal(main.diffView.getNumDifferences(), 0);
     assert.equal(main.syncScroll, null);
     lumine.grammars.assignGrammar(right, grammar);
     assert.equal(main.diffView.getNumDifferences(), 1);

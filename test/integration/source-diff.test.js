@@ -188,7 +188,7 @@ describe("Large source comparison integration", () => {
     assert.equal(signal.aborted, true);
     pending.resolve([{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1 }]);
     await comparison;
-    assert.ok(main.diffView.getNumDifferences() === 0);
+    assert.equal(main.diffView.getNumDifferences(), 0);
   });
 
   it("redraws an ambiguous comparison when the shared Git algorithm changes", async () => {
@@ -241,7 +241,7 @@ describe("Large source comparison integration", () => {
     await Promise.race([started, comparison]);
     await new Promise(setImmediate);
     assert.equal(worker.mock.callCount(), 1);
-    assert.ok(main.diffView.getNumDifferences() === 0);
+    assert.equal(main.diffView.getNumDifferences(), 0);
 
     assert.notEqual(await comparison, null);
     const coordinates = ({ oldLineStart, oldLineEnd, newLineStart, newLineEnd }) => ({
@@ -273,7 +273,7 @@ describe("Large source comparison integration", () => {
     right.setText(left.getText().replace("before 0", "fresh"));
     assert.equal(obsoleteWorker?.closed, true);
     await comparison;
-    assert.ok(main.diffView.getNumDifferences() === 0);
+    assert.equal(main.diffView.getNumDifferences(), 0);
     await compareInBackground();
     assert.equal(main.diffView.getNumDifferences(), 1);
     assert.equal(worker.mock.callCount(), 1);
@@ -308,14 +308,11 @@ describe("Large source comparison integration", () => {
       assert.equal(comparison.editor2, right);
     }
     assert.equal(compare.mock.callCount(), 1);
-    assert.deepEqual(
-      revoke.mock.calls.map((call) => call.arguments),
-      [[first?.url]],
-    );
-    assert.ok(main.diffView.getNumDifferences() === 0);
+    assert.deepEqual(globalThis.callArgs(revoke), [[first?.url]]);
+    assert.equal(main.diffView.getNumDifferences(), 0);
     assert.equal(main.footerView.numDifferencesText.textContent, "differences");
     assert.deepEqual(
-      report.mock.calls.map((call) => call.arguments).map(([title, { detail }]) => [title, detail]),
+      globalThis.callArgs(report).map(([title, { detail }]) => [title, detail]),
       [["Diff View", "Unable to decode a comparison result"]],
     );
 

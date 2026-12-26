@@ -94,7 +94,7 @@ describe("SyncScroll", () => {
     it("does not render the other editor when the position did not move", () => {
       right.component.scrollTop = 50;
       left.component.setScrollTop(50);
-      assert.ok(right.component.updateSyncCount === 0);
+      assert.equal(right.component.updateSyncCount, 0);
     });
 
     it("does not bounce the scroll back and forth", () => {
@@ -103,13 +103,13 @@ describe("SyncScroll", () => {
       assert.equal(left.component.scrollTop, 300);
       assert.equal(right.component.scrollTop, 300);
       // One hop only: the guard stops the follower's own event re-entering.
-      assert.ok(left.component.updateSyncCount === 0);
+      assert.equal(left.component.updateSyncCount, 0);
       assert.equal(right.component.updateSyncCount, 1);
     });
 
     it("leaves horizontal scrolling alone when it was not requested", () => {
       left.component.setScrollLeft(40);
-      assert.ok(right.component.scrollLeft === 0);
+      assert.equal(right.component.scrollLeft, 0);
     });
 
     it("stops syncing once disposed", () => {
@@ -117,7 +117,7 @@ describe("SyncScroll", () => {
       syncScroll = null;
 
       left.component.setScrollTop(90);
-      assert.ok(right.component.scrollTop === 0);
+      assert.equal(right.component.scrollTop, 0);
     });
 
     for (const owner of ["source", "follower"]) {
@@ -126,8 +126,8 @@ describe("SyncScroll", () => {
         const originalGetComponent = view.getComponent;
         const component = t.mock.method(view, "getComponent", () => null);
         left.component.setScrollTop(90);
-        assert.ok(right.component.scrollTop === 0);
-        assert.ok(right.component.updateSyncCount === 0);
+        assert.equal(right.component.scrollTop, 0);
+        assert.equal(right.component.updateSyncCount, 0);
 
         component.mock.mockImplementation(originalGetComponent);
         left.component.setScrollTop(120);
@@ -171,7 +171,7 @@ describe("SyncScroll", () => {
     it("does not render the other editor when the position did not move", () => {
       right.component.scrollLeft = 75;
       left.component.setScrollLeft(75);
-      assert.ok(right.component.updateSyncCount === 0);
+      assert.equal(right.component.updateSyncCount, 0);
     });
 
     it("combines the enabled axes in one synchronous render when aligning positions", (t) => {
@@ -185,7 +185,7 @@ describe("SyncScroll", () => {
       assert.equal(left.component.scrollTop, 140);
       assert.equal(left.component.scrollLeft, 75);
       assert.equal(left.component.updateSyncCount, 1);
-      assert.ok(right.component.updateSyncCount === 0);
+      assert.equal(right.component.updateSyncCount, 0);
     });
 
     it("includes a leader change triggered by a follower notification in one render", () => {
@@ -197,7 +197,7 @@ describe("SyncScroll", () => {
         assert.equal(right.component.scrollTop, 120);
         assert.equal(right.component.scrollLeft, 75);
         assert.equal(right.component.updateSyncCount, 1);
-        assert.ok(left.component.updateSyncCount === 0);
+        assert.equal(left.component.updateSyncCount, 0);
       } finally {
         subscription.dispose();
       }
@@ -212,8 +212,8 @@ describe("SyncScroll", () => {
       try {
         syncScroll.syncPositions();
         assert.equal(right.component.scrollTop, 120);
-        assert.ok(right.component.scrollLeft === 0);
-        assert.ok(right.component.updateSyncCount === 0);
+        assert.equal(right.component.scrollLeft, 0);
+        assert.equal(right.component.updateSyncCount, 0);
       } finally {
         subscription.dispose();
       }
@@ -225,8 +225,8 @@ describe("SyncScroll", () => {
     syncScroll = new SyncScroll(left.editor, right.editor, false);
     try {
       left.component.setScrollTop(120);
-      assert.ok(right.component.scrollTop === 0);
-      assert.ok(right.component.updateSyncCount === 0);
+      assert.equal(right.component.scrollTop, 0);
+      assert.equal(right.component.updateSyncCount, 0);
     } finally {
       subscription.dispose();
     }

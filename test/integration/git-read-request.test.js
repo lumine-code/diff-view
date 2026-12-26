@@ -150,7 +150,7 @@ describe("diff-view Git read requests", () => {
     discovery.resolve(repository);
     await comparing;
     assert.equal(repository.getFileAtRevision.mock.callCount(), 0);
-    assert.ok(releases.length === 0);
+    assert.equal(releases.length, 0);
     assert.equal(main.diffView, null);
   });
 

@@ -66,11 +66,11 @@ describe("the shared line and word diff budget", () => {
     assert.ok(words.mock.callCount() > 0);
     expectLineHighlights();
     for (const editor of [editor1, editor2]) {
-      assert.ok(
+      assert.equal(
         editor
           .getDecorations({ type: "highlight" })
-          .filter((decoration) => /diff-view-word-/.test(decoration.getProperties().class))
-          .length === 0,
+          .filter((decoration) => /diff-view-word-/.test(decoration.getProperties().class)).length,
+        0,
       );
     }
   });
@@ -92,7 +92,7 @@ describe("the shared line and word diff budget", () => {
 
     assert.equal(words.mock.callCount(), 3);
     assert.deepEqual(
-      words.mock.calls.map((call) => call.arguments).map((args) => args[2]),
+      globalThis.callArgs(words).map((args) => args[2]),
       [0, 0, 0],
     );
     expectLineHighlights();
@@ -113,7 +113,7 @@ describe("the shared line and word diff budget", () => {
     });
 
     assert.deepEqual(
-      words.mock.calls.map((call) => call.arguments).map(([a, b]) => [a, b]),
+      globalThis.callArgs(words).map(([a, b]) => [a, b]),
       [
         ["a old", "a new"],
         ["a old", "a other"],

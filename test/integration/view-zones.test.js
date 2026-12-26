@@ -85,12 +85,12 @@ describe("view zones", () => {
       assert.equal(zoneAt(0), kept);
       assert.equal(removed.marker.isDestroyed(), true);
       assert.equal(removed.element.isConnected, false);
-      assert.ok(lumine.views.getView(editor).pixelPositionForBufferPosition([0, 0]).top === 0);
+      assert.equal(lumine.views.getView(editor).pixelPositionForBufferPosition([0, 0]).top, 0);
     });
 
     it("ignores positions before the leading zone", () => {
       assert.doesNotThrow(() => extender.syncViewZones(new Map([[-2, 20]])));
-      assert.ok(extender.getViewZones().length === 0);
+      assert.equal(extender.getViewZones().length, 0);
     });
 
     it("places a zone for each requested line", () => {
@@ -152,7 +152,7 @@ describe("view zones", () => {
       // Chunks describe the buffer as it was when the diff ran, so an edit can
       // leave a line number past the end before the next diff lands.
       assert.doesNotThrow(() => extender.syncViewZones(new Map([[500, 20]])));
-      assert.ok(extender.getViewZones().length === 0);
+      assert.equal(extender.getViewZones().length, 0);
     });
 
     it("ignores a zero or negative height", () => {
@@ -162,7 +162,7 @@ describe("view zones", () => {
           [4, -10],
         ]),
       );
-      assert.ok(extender.getViewZones().length === 0);
+      assert.equal(extender.getViewZones().length, 0);
     });
   });
 
@@ -192,8 +192,8 @@ describe("view zones", () => {
     });
 
     it("is zero for an empty range", () => {
-      assert.ok(extender.getBufferRangeScreenRowCount(4, 4) === 0);
-      assert.ok(extender.getBufferRangeScreenRowCount(6, 2) === 0);
+      assert.equal(extender.getBufferRangeScreenRowCount(4, 4), 0);
+      assert.equal(extender.getBufferRangeScreenRowCount(6, 2), 0);
     });
   });
 });
