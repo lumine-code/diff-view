@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("word highlights", () => {
   let mainModule;
   let editor1;
@@ -6,7 +8,7 @@ describe("word highlights", () => {
   beforeEach(async () => {
     const text = await lumine.packages.activatePackage("language-text");
     await text.resourceLoadPromise;
-    jasmine.attachToDOM(lumine.views.getView(lumine.workspace));
+    globalThis.attachToDOM(lumine.views.getView(lumine.workspace));
     const pkg = await lumine.packages.activatePackage("diff-view");
     mainModule = pkg.mainModule;
     lumine.config.set("diff-view.diffWords", true);
@@ -42,30 +44,29 @@ describe("word highlights", () => {
       scrollSyncType: "None",
       ...options,
     });
-    expect(wordDecorations(editor1).length).toBe(1);
-    expect(wordDecorations(editor2).length).toBe(1);
+    assert.equal(wordDecorations(editor1).length, 1);
+    assert.equal(wordDecorations(editor2).length, 1);
   }
 
   it("highlights the changed words at their buffer columns", async () => {
     await startDiff();
 
-    expect(wordDecorations(editor1)[0].getMarker().getBufferRange().serialize()).toEqual([
+    assert.deepEqual(wordDecorations(editor1)[0].getMarker().getBufferRange().serialize(), [
       [0, 7],
       [0, 10],
     ]);
-    expect(wordDecorations(editor2)[0].getMarker().getBufferRange().serialize()).toEqual([
+    assert.deepEqual(wordDecorations(editor2)[0].getMarker().getBufferRange().serialize(), [
       [0, 7],
       [0, 10],
     ]);
   });
 
-  it("uses row lengths for whole-line changes and skips only oversized detail", async () => {
-    jasmine.useRealClock();
+  it("uses row lengths for whole-line changes and skips only oversized detail", async (t) => {
     const large = "x".repeat(65537);
     const added = "😀" + "y".repeat(65534);
     editor1.setText(`start\n${large}\n  \n${added}\nend\n`);
     editor2.setText("start\nend\n");
-    const read = spyOn(editor1, "lineTextForBufferRow").and.callThrough();
+    const read = t.mock.method(editor1, "lineTextForBufferRow");
     await mainModule.diffEditors(editor1, editor2, {
       autoDiff: false,
       computeTimeout: 0,
@@ -73,24 +74,27 @@ describe("word highlights", () => {
       muteNotifications: true,
       scrollSyncType: "None",
     });
-    expect(mainModule.diffView.getNumDifferences()).toBe(1);
-    expect(read).not.toHaveBeenCalled();
-    expect(wordDecorations(editor2)).toEqual([]);
-    expect(wordMarkers().map((marker) => marker.getBufferRange().serialize())).toEqual([
+    assert.equal(mainModule.diffView.getNumDifferences(), 1);
+    assert.equal(read.mock.callCount(), 0);
+    assert.deepEqual(wordDecorations(editor2), []);
+    assert.deepEqual(
+      wordMarkers().map((marker) => marker.getBufferRange().serialize()),
       [
-        [3, 0],
-        [3, added.length],
+        [
+          [3, 0],
+          [3, added.length],
+        ],
       ],
-    ]);
+    );
   });
 
-  it("keeps an in-flight comparison across both edit debounces and retires it on a new edit", async () => {
+  it("keeps an in-flight comparison across both edit debounces and retires it on a new edit", async (t) => {
     const prefix = "x".repeat(1200);
     editor1.setText(`${prefix} old`);
     editor2.setText(`${prefix} new`);
     const entered = Promise.withResolvers();
     const result = Promise.withResolvers();
-    const worker = spyOn(mainModule, "_requestWorkerComparison").and.callFake((_job, signal) => {
+    const worker = t.mock.method(mainModule, "_requestWorkerComparison", (_job, signal) => {
       entered.resolve(signal);
       return result.promise;
     });
@@ -103,15 +107,15 @@ describe("word highlights", () => {
     const signal = await entered.promise;
     editor1.getBuffer().emitDidStopChangingEvent();
     editor2.getBuffer().emitDidStopChangingEvent();
-    expect(worker).toHaveBeenCalledTimes(1);
-    expect(signal.aborted).toBeFalse();
+    assert.equal(worker.mock.callCount(), 1);
+    assert.equal(signal.aborted, false);
     editor2.setText(editor1.getText());
-    expect(signal.aborted).toBeTrue();
+    assert.equal(signal.aborted, true);
     editor2.getBuffer().emitDidStopChangingEvent();
     result.resolve([{ removed: [[0, 3]], added: [[0, 3]] }]);
     await pending;
-    expect(mainModule.diffView.getNumDifferences()).toBe(0);
-    expect(wordMarkers()).toEqual([]);
+    assert.ok(mainModule.diffView.getNumDifferences() === 0);
+    assert.deepEqual(wordMarkers(), []);
   });
 
   it("replaces the previous word markers before publishing a recomputed diff", async () => {
@@ -120,9 +124,12 @@ describe("word highlights", () => {
 
     mainModule.updateDiff({ editor1, editor2 });
 
-    expect(oldMarkers.every((marker) => marker.isDestroyed())).toBe(true);
-    expect(wordDecorations(editor1).length).toBe(1);
-    expect(wordDecorations(editor2).length).toBe(1);
+    assert.equal(
+      oldMarkers.every((marker) => marker.isDestroyed()),
+      true,
+    );
+    assert.equal(wordDecorations(editor1).length, 1);
+    assert.equal(wordDecorations(editor2).length, 1);
   });
 
   it("removes word highlights immediately when Show Word Diff is turned off", async () => {
@@ -131,10 +138,13 @@ describe("word highlights", () => {
 
     lumine.config.set("diff-view.diffWords", false);
 
-    expect(oldMarkers.every((marker) => marker.isDestroyed())).toBe(true);
-    expect(wordDecorations(editor1)).toEqual([]);
-    expect(wordDecorations(editor2)).toEqual([]);
-    expect(mainModule.diffView.getNumDifferences()).toBe(1);
+    assert.equal(
+      oldMarkers.every((marker) => marker.isDestroyed()),
+      true,
+    );
+    assert.deepEqual(wordDecorations(editor1), []);
+    assert.deepEqual(wordDecorations(editor2), []);
+    assert.equal(mainModule.diffView.getNumDifferences(), 1);
   });
 
   it("removes word markers synchronously when the diff is disabled", async () => {
@@ -152,10 +162,16 @@ describe("word highlights", () => {
 
     mainModule.disable();
 
-    expect(oldMarkers.every((marker) => marker.isDestroyed())).toBe(true);
-    expect(ownedLayers.every((layer) => layer.isDestroyed())).toBe(true);
-    expect(wordDecorations(editor1)).toEqual([]);
-    expect(wordDecorations(editor2)).toEqual([]);
+    assert.equal(
+      oldMarkers.every((marker) => marker.isDestroyed()),
+      true,
+    );
+    assert.equal(
+      ownedLayers.every((layer) => layer.isDestroyed()),
+      true,
+    );
+    assert.deepEqual(wordDecorations(editor1), []);
+    assert.deepEqual(wordDecorations(editor2), []);
   });
 
   it("keeps diff markers out of the default layer and preserves another consumer's markers", async () => {
@@ -172,38 +188,44 @@ describe("word highlights", () => {
     editor2.decorateMarker(otherMarker, { type: "highlight", class: "another-consumer" });
 
     await startDiff();
-    expect(editor1.getMarkers()).toEqual([defaultMarker]);
-    expect(editor2.getMarkers()).toEqual([]);
+    assert.deepEqual(editor1.getMarkers(), [defaultMarker]);
+    assert.deepEqual(editor2.getMarkers(), []);
     const ownedMarkers = wordMarkers();
 
     mainModule.disable();
 
-    expect(ownedMarkers.every((marker) => marker.isDestroyed())).toBe(true);
-    expect(defaultMarker.isDestroyed()).toBe(false);
-    expect(otherMarker.isDestroyed()).toBe(false);
-    expect(otherLayer.isDestroyed()).toBe(false);
-    expect(editor1.getDecorations({ class: "another-consumer" }).length).toBe(1);
-    expect(editor2.getDecorations({ class: "another-consumer" }).length).toBe(1);
+    assert.equal(
+      ownedMarkers.every((marker) => marker.isDestroyed()),
+      true,
+    );
+    assert.equal(defaultMarker.isDestroyed(), false);
+    assert.equal(otherMarker.isDestroyed(), false);
+    assert.equal(otherLayer.isDestroyed(), false);
+    assert.equal(editor1.getDecorations({ class: "another-consumer" }).length, 1);
+    assert.equal(editor2.getDecorations({ class: "another-consumer" }).length, 1);
     defaultMarker.destroy();
     otherLayer.destroy();
   });
 
-  it("clears stale highlights on both sides before automatic recomputation", async () => {
+  it("clears stale highlights on both sides before automatic recomputation", async (t) => {
     await startDiff({ autoDiff: true });
     const oldMarkers = wordMarkers();
-    const update = spyOn(mainModule, "updateDiff").and.callThrough();
+    const update = t.mock.method(mainModule, "updateDiff");
 
     editor2.setText(editor1.getText());
 
     // onDidStopChanging has not fired yet. The old word markers describe
     // different text, so none of them may decorate the edited buffers.
-    expect(update).not.toHaveBeenCalled();
-    expect(oldMarkers.every((marker) => marker.isDestroyed())).toBe(true);
-    expect(wordDecorations(editor1)).toEqual([]);
-    expect(wordDecorations(editor2)).toEqual([]);
+    assert.equal(update.mock.callCount(), 0);
+    assert.equal(
+      oldMarkers.every((marker) => marker.isDestroyed()),
+      true,
+    );
+    assert.deepEqual(wordDecorations(editor1), []);
+    assert.deepEqual(wordDecorations(editor2), []);
 
     mainModule.updateDiff({ editor1, editor2 });
-    expect(mainModule.diffView.getNumDifferences()).toBe(0);
+    assert.ok(mainModule.diffView.getNumDifferences() === 0);
   });
 
   it("clears stale word highlights after an edit with Auto Diff disabled", async () => {
@@ -212,9 +234,12 @@ describe("word highlights", () => {
 
     editor1.setText("a completely different buffer\n");
 
-    expect(oldMarkers.every((marker) => marker.isDestroyed())).toBe(true);
-    expect(wordDecorations(editor1)).toEqual([]);
-    expect(wordDecorations(editor2)).toEqual([]);
+    assert.equal(
+      oldMarkers.every((marker) => marker.isDestroyed()),
+      true,
+    );
+    assert.deepEqual(wordDecorations(editor1), []);
+    assert.deepEqual(wordDecorations(editor2), []);
   });
 
   it("cleans up word markers when the package is deactivated and uses the new generation", async () => {
@@ -223,13 +248,19 @@ describe("word highlights", () => {
 
     await lumine.packages.deactivatePackage("diff-view");
 
-    expect(oldMarkers.every((marker) => marker.isDestroyed())).toBe(true);
-    expect(wordDecorations(editor1)).toEqual([]);
-    expect(wordDecorations(editor2)).toEqual([]);
+    assert.equal(
+      oldMarkers.every((marker) => marker.isDestroyed()),
+      true,
+    );
+    assert.deepEqual(wordDecorations(editor1), []);
+    assert.deepEqual(wordDecorations(editor2), []);
 
     const pkg = await lumine.packages.activatePackage("diff-view");
     mainModule = pkg.mainModule;
     await startDiff();
-    expect(wordMarkers().every((marker) => !oldMarkers.includes(marker))).toBe(true);
+    assert.equal(
+      wordMarkers().every((marker) => !oldMarkers.includes(marker)),
+      true,
+    );
   });
 });

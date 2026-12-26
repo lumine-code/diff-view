@@ -1,12 +1,14 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("Copying a difference at end of file", () => {
   let main, left, right, service;
 
-  beforeEach(async () => {
-    jasmine.useRealClock();
+  beforeEach(async (t) => {
     for (const method of ["openExternal", "openPath", "showItemInFolder", "openApplication"])
-      spyOn(lumine.shell, method).and.returnValue(Promise.resolve());
-    spyOn(lumine.application, "openWindow").and.returnValue(Promise.resolve());
-    jasmine.attachToDOM(lumine.workspace.getElement());
+      t.mock.method(lumine.shell, method, async () => {});
+    const openWindowResult = Promise.resolve();
+    t.mock.method(lumine.application, "openWindow", () => openWindowResult);
+    globalThis.attachToDOM(lumine.workspace.getElement());
     main = (await lumine.packages.activatePackage("diff-view")).mainModule;
     service = main.provideDiffView();
     left = await lumine.workspace.open();
@@ -24,26 +26,26 @@ describe("Copying a difference at end of file", () => {
     left.setText(leftText);
     right.setText(rightText);
     await service.diffEditors(left, right, { autoDiff: false, muteNotifications: true });
-    expect(service.getDiffView().chunks.length).toBe(1);
+    assert.equal(service.getDiffView().chunks.length, 1);
     lumine.commands.dispatch(lumine.workspace.getElement(), "diff-view:next-diff");
   }
 
   it("appends the left chunk after the right editor's existing final text", async () => {
     await compare("same\nadded", "same");
     lumine.commands.dispatch(lumine.workspace.getElement(), "diff-view:copy-to-right");
-    expect(right.getText()).toBe("same\nadded");
+    assert.equal(right.getText(), "same\nadded");
   });
 
   it("appends the right chunk after the left editor's existing final text", async () => {
     await compare("same", "same\nadded");
     lumine.commands.dispatch(lumine.workspace.getElement(), "diff-view:copy-to-left");
-    expect(left.getText()).toBe("same\nadded");
+    assert.equal(left.getText(), "same\nadded");
   });
 
   it("uses an existing final newline without inserting another one", async () => {
     await compare("same\nadded\n", "same\n");
     lumine.commands.dispatch(lumine.workspace.getElement(), "diff-view:copy-to-right");
-    expect(right.getText()).toBe("same\nadded\n");
+    assert.equal(right.getText(), "same\nadded\n");
   });
 
   it("aligns the rendered content heights when the changed final line has no newline", async () => {
@@ -55,7 +57,7 @@ describe("Copying a difference at end of file", () => {
     }
     const leftHeight = left.getElement().getComponent().getContentHeight();
     const rightHeight = right.getElement().getComponent().getContentHeight();
-    expect(leftHeight).toBeGreaterThan(0);
-    expect(rightHeight).toBe(leftHeight);
+    assert.ok(leftHeight > 0);
+    assert.equal(rightHeight, leftHeight);
   });
 });

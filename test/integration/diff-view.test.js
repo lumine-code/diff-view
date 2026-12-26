@@ -1,10 +1,11 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { CompositeDisposable, Disposable, TextBuffer } = require("lumine");
 
-// The spec runner freezes setTimeout, so the editors a diff opens are awaited
-// by polling on animation frames instead of timers.
+// Wait for the editors opened by the comparison to render.
 function pollUntil(condition, timeoutMs = 15000) {
   const start = performance.now();
   return new Promise((resolve, reject) => {
@@ -26,7 +27,7 @@ describe("diff-view", () => {
 
   beforeEach(async () => {
     workspaceElement = lumine.views.getView(lumine.workspace);
-    jasmine.attachToDOM(workspaceElement);
+    globalThis.attachToDOM(workspaceElement);
     const pkg = await lumine.packages.activatePackage("diff-view");
     mainModule = pkg.mainModule;
   });
@@ -42,18 +43,21 @@ describe("diff-view", () => {
       lumine.commands.getCommandState("diff-view:set-ignore-whitespace", {
         target: workspaceElement,
       });
-    expect(state()).toEqual({ type: "checkbox", checked: false });
-    expect(lumine.commands.canDispatch(workspaceElement, "diff-view:set-ignore-whitespace")).toBe(
+    assert.deepEqual(state(), { type: "checkbox", checked: false });
+    assert.equal(
+      lumine.commands.canDispatch(workspaceElement, "diff-view:set-ignore-whitespace"),
       true,
     );
     mainModule.options = { ignoreWhitespace: true };
-    expect(state()).toEqual({ type: "checkbox", checked: true });
-    expect(lumine.commands.canDispatch(workspaceElement, "diff-view:set-ignore-whitespace")).toBe(
+    assert.deepEqual(state(), { type: "checkbox", checked: true });
+    assert.equal(
+      lumine.commands.canDispatch(workspaceElement, "diff-view:set-ignore-whitespace"),
       false,
     );
-    expect(
+    assert.equal(
       lumine.commands.getCommandState("diff-view:toggle", { target: workspaceElement }),
-    ).toBeNull();
+      null,
+    );
     mainModule.options = {};
   });
 
@@ -71,11 +75,11 @@ describe("diff-view", () => {
     let tempEditors;
     let targetDisposables;
 
-    beforeEach(() => {
+    beforeEach((t) => {
       tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "diff-view-saved-"));
       tempEditors = [];
       targetDisposables = new CompositeDisposable();
-      spyOn(lumine.repositories, "retain").and.callFake(() => new Disposable());
+      t.mock.method(lumine.repositories, "retain", () => new Disposable());
     });
 
     afterEach(() => {
@@ -107,14 +111,14 @@ describe("diff-view", () => {
       };
     }
 
-    function treeTarget(filePath, kind = "file") {
+    function treeTarget(t, filePath, kind = "file") {
       const tree = document.createElement("div");
       tree.className = "tree-view";
       const row = tree.appendChild(document.createElement("div"));
       row.className = "file";
       const target = row.appendChild(document.createElement("span"));
       workspaceElement.appendChild(tree);
-      const getEntryForTarget = jasmine.createSpy().and.callFake((element) => {
+      const getEntryForTarget = t.mock.fn((element) => {
         return element === target ? { path: filePath, kind } : null;
       });
       const provider = lumine.packages.serviceHub.provide("tree-view.selection", "1.0.0", {
@@ -144,17 +148,17 @@ describe("diff-view", () => {
       );
 
       const compared = comparedEditors();
-      expect(compared.editor1).toBe(editor);
-      expect(compared.editor1.getText()).toBe("changed in buffer\n");
-      expect(compared.editor1.getBuffer().getFileState()).toBe("modified");
-      expect(compared.editor2.getText()).toBe("saved\n");
-      expect(compared.editor2.getPath()).toBeUndefined();
-      expect(compared.editor2.getBuffer().getFileState()).toBe("unmodified");
-      expect(mainModule.diffView.getNumDifferences()).toBe(1);
+      assert.equal(compared.editor1, editor);
+      assert.equal(compared.editor1.getText(), "changed in buffer\n");
+      assert.equal(compared.editor1.getBuffer().getFileState(), "modified");
+      assert.equal(compared.editor2.getText(), "saved\n");
+      assert.equal(compared.editor2.getPath(), undefined);
+      assert.equal(compared.editor2.getBuffer().getFileState(), "unmodified");
+      assert.equal(mainModule.diffView.getNumDifferences(), 1);
 
       mainModule.disable();
-      expect(compared.editor1.isDestroyed()).toBe(false);
-      expect(compared.editor2.isDestroyed()).toBe(true);
+      assert.equal(compared.editor1.isDestroyed(), false);
+      assert.equal(compared.editor2.isDestroyed(), true);
     });
 
     it("reads the external disk version of a conflicted buffer", async () => {
@@ -165,8 +169,8 @@ describe("diff-view", () => {
 
       await mainModule.diffWithSavedFile();
 
-      expect(comparedEditors().editor1.getText()).toBe("local changes\n");
-      expect(comparedEditors().editor2.getText()).toBe("external changes\n");
+      assert.equal(comparedEditors().editor1.getText(), "local changes\n");
+      assert.equal(comparedEditors().editor2.getText(), "external changes\n");
     });
 
     it("reads the disk snapshot using the buffer's encoding", async () => {
@@ -179,24 +183,29 @@ describe("diff-view", () => {
 
       await mainModule.diffWithSavedFile();
 
-      expect(comparedEditors().editor2.getText()).toBe("Привет\n");
-      expect(comparedEditors().editor2.getEncoding()).toBe("WINDOWS-1251");
+      assert.equal(comparedEditors().editor2.getText(), "Привет\n");
+      assert.equal(comparedEditors().editor2.getEncoding(), "WINDOWS-1251");
     });
 
-    it("represents a removed file with an empty snapshot instead of Git HEAD", async () => {
+    it("represents a removed file with an empty snapshot instead of Git HEAD", async (t) => {
       const { editor, filePath } = await openSavedFile("removed.txt", "saved\n");
       editor.setText("kept in buffer\n");
       fs.unlinkSync(filePath);
       editor.getBuffer().setFileState("removed");
-      const repositoryForPath = spyOn(lumine.repositories, "resolveForPath").and.returnValue(
-        Promise.resolve({ getFileAtRevision: () => Promise.resolve("git head\n") }),
+      const resolveForPathResult = Promise.resolve({
+        getFileAtRevision: () => Promise.resolve("git head\n"),
+      });
+      const repositoryForPath = t.mock.method(
+        lumine.repositories,
+        "resolveForPath",
+        () => resolveForPathResult,
       );
 
       await mainModule.diffWithSavedFile();
 
-      expect(comparedEditors().editor2.getText()).toBe("");
-      expect(repositoryForPath).not.toHaveBeenCalled();
-      expect(mainModule.diffView.getNumDifferences()).toBe(1);
+      assert.equal(comparedEditors().editor2.getText(), "");
+      assert.equal(repositoryForPath.mock.callCount(), 0);
+      assert.equal(mainModule.diffView.getNumDifferences(), 1);
     });
 
     it("keeps an existing empty right pane when the snapshot closes", async () => {
@@ -209,12 +218,12 @@ describe("diff-view", () => {
       sourcePane.activate();
 
       await mainModule.diffWithSavedFile();
-      expect(lumine.workspace.paneForItem(comparedEditors().editor2)).toBe(rightPane);
+      assert.equal(lumine.workspace.paneForItem(comparedEditors().editor2), rightPane);
       mainModule.disable();
 
-      expect(lumine.workspace.getCenter().getPanes()).toContain(rightPane);
-      expect(lumine.workspace.getCenter().getPanes().length).toBe(paneCount);
-      expect(rightPane.getItems()).toEqual([]);
+      assert.ok(lumine.workspace.getCenter().getPanes().includes(rightPane));
+      assert.equal(lumine.workspace.getCenter().getPanes().length, paneCount);
+      assert.deepEqual(rightPane.getItems(), []);
     });
 
     it("removes only its own pane after the snapshot tab is moved", async () => {
@@ -229,9 +238,9 @@ describe("diff-view", () => {
       ownedPane.moveItemToPane(snapshot, existingPane, 0);
       mainModule.disable();
 
-      expect(snapshot.isDestroyed()).toBe(true);
-      expect(lumine.workspace.getCenter().getPanes()).not.toContain(ownedPane);
-      expect(lumine.workspace.getCenter().getPanes()).toContain(existingPane);
+      assert.equal(snapshot.isDestroyed(), true);
+      assert.ok(!lumine.workspace.getCenter().getPanes().includes(ownedPane));
+      assert.ok(lumine.workspace.getCenter().getPanes().includes(existingPane));
     });
 
     it("removes its empty pane when the snapshot is closed by hand", async () => {
@@ -243,8 +252,8 @@ describe("diff-view", () => {
       const ownedPane = lumine.workspace.paneForItem(snapshot);
       snapshot.destroy();
 
-      expect(mainModule.diffView).toBeNull();
-      expect(lumine.workspace.getCenter().getPanes()).not.toContain(ownedPane);
+      assert.equal(mainModule.diffView, null);
+      assert.ok(!lumine.workspace.getCenter().getPanes().includes(ownedPane));
     });
 
     it("uses the editor under the dispatch target before the active editor", async () => {
@@ -256,61 +265,61 @@ describe("diff-view", () => {
 
       await mainModule.diffWithSavedFile({ target: lumine.views.getView(first.editor) });
 
-      expect(comparedEditors().editor1).toBe(first.editor);
-      expect(comparedEditors().editor2.getText()).toBe("first saved\n");
+      assert.equal(comparedEditors().editor1, first.editor);
+      assert.equal(comparedEditors().editor2.getText(), "first saved\n");
     });
 
-    it("warns for a buffer that has never been saved", async () => {
+    it("warns for a buffer that has never been saved", async (t) => {
       const editor = await lumine.workspace.open();
       editor.setText("unsaved\n");
       const warnings = [];
-      spyOn(lumine.notifications, "addWarning").and.callFake((_title, options) =>
+      t.mock.method(lumine.notifications, "addWarning", (_title, options) =>
         warnings.push(options.detail),
       );
       const paneCount = lumine.workspace.getCenter().getPanes().length;
 
       await mainModule.diffWithSavedFile();
 
-      expect(warnings).toEqual([
+      assert.deepEqual(warnings, [
         "Save the current buffer before comparing it with the saved file.",
       ]);
-      expect(mainModule.diffView).toBeNull();
-      expect(lumine.workspace.getCenter().getPanes().length).toBe(paneCount);
+      assert.equal(mainModule.diffView, null);
+      assert.equal(lumine.workspace.getCenter().getPanes().length, paneCount);
     });
 
-    it("stays silent when there is no editor surface", async () => {
-      const warning = spyOn(lumine.notifications, "addWarning");
-      spyOn(lumine.workspace, "getActiveTextEditor").and.returnValue(null);
+    it("stays silent when there is no editor surface", async (t) => {
+      const warning = t.mock.method(lumine.notifications, "addWarning", () => {});
+      t.mock.method(lumine.workspace, "getActiveTextEditor", () => null);
 
       await mainModule.diffWithSavedFile();
 
-      expect(warning).not.toHaveBeenCalled();
+      assert.equal(warning.mock.callCount(), 0);
     });
 
-    it("reports read failures without opening an orphan pane", async () => {
+    it("reports read failures without opening an orphan pane", async (t) => {
       await openSavedFile("unreadable.txt", "saved\n");
-      spyOn(TextBuffer, "load").and.returnValue(Promise.reject(new Error("read denied")));
+      const loadResult = Promise.reject(new Error("read denied"));
+      t.mock.method(TextBuffer, "load", () => loadResult);
       const warnings = [];
-      spyOn(lumine.notifications, "addWarning").and.callFake((_title, options) =>
+      t.mock.method(lumine.notifications, "addWarning", (_title, options) =>
         warnings.push(options.detail),
       );
       const paneCount = lumine.workspace.getCenter().getPanes().length;
 
       await mainModule.diffWithSavedFile();
 
-      expect(warnings).toEqual(["Could not read the saved file: read denied"]);
-      expect(mainModule.diffView).toBeNull();
-      expect(lumine.workspace.getCenter().getPanes().length).toBe(paneCount);
+      assert.deepEqual(warnings, ["Could not read the saved file: read denied"]);
+      assert.equal(mainModule.diffView, null);
+      assert.equal(lumine.workspace.getCenter().getPanes().length, paneCount);
     });
 
-    it("does not revive a request that was disabled while its file was loading", async () => {
+    it("does not revive a request that was disabled while its file was loading", async (t) => {
       await openSavedFile("slow.txt", "saved\n");
       let resolveLoad;
-      spyOn(TextBuffer, "load").and.returnValue(
-        new Promise((resolve) => {
-          resolveLoad = resolve;
-        }),
-      );
+      const loadResult2 = new Promise((resolve) => {
+        resolveLoad = resolve;
+      });
+      t.mock.method(TextBuffer, "load", () => loadResult2);
       const pending = mainModule.diffWithSavedFile();
       const snapshot = new TextBuffer({ text: "saved\n" });
 
@@ -318,18 +327,17 @@ describe("diff-view", () => {
       resolveLoad(snapshot);
       await pending;
 
-      expect(mainModule.diffView).toBeNull();
-      expect(snapshot.isDestroyed()).toBe(true);
+      assert.equal(mainModule.diffView, null);
+      assert.equal(snapshot.isDestroyed(), true);
     });
 
-    it("drops a snapshot if the buffer changes path while it is loading", async () => {
+    it("drops a snapshot if the buffer changes path while it is loading", async (t) => {
       const { editor } = await openSavedFile("old-name.txt", "saved\n");
       let resolveLoad;
-      spyOn(TextBuffer, "load").and.returnValue(
-        new Promise((resolve) => {
-          resolveLoad = resolve;
-        }),
-      );
+      const loadResult3 = new Promise((resolve) => {
+        resolveLoad = resolve;
+      });
+      t.mock.method(TextBuffer, "load", () => loadResult3);
       const pending = mainModule.diffWithSavedFile();
       const snapshot = new TextBuffer({ text: "saved\n" });
 
@@ -337,95 +345,98 @@ describe("diff-view", () => {
       resolveLoad(snapshot);
       await pending;
 
-      expect(mainModule.diffView).toBeNull();
-      expect(snapshot.isDestroyed()).toBe(true);
+      assert.equal(mainModule.diffView, null);
+      assert.equal(snapshot.isDestroyed(), true);
     });
 
-    it("keeps a comparison editor that was already open", async () => {
+    it("keeps a comparison editor that was already open", async (t) => {
       const left = await openSavedFile("already-left.txt", "left\n");
       const leftPane = lumine.workspace.paneForItem(left.editor);
       leftPane.splitRight();
       const right = await openSavedFile("already-right.txt", "right\n");
       leftPane.activateItem(left.editor);
       leftPane.activate();
-      const event = treeTarget(right.filePath);
+      const event = treeTarget(t, right.filePath);
 
       await mainModule.diffPanes(event, null, { autoDiff: false, muteNotifications: true });
-      expect(comparedEditors().editor2).toBe(right.editor);
+      assert.equal(comparedEditors().editor2, right.editor);
       mainModule.disable();
 
-      expect(right.editor.isDestroyed()).toBe(false);
-      expect(lumine.workspace.paneForItem(right.editor)).not.toBeNull();
+      assert.equal(right.editor.isDestroyed(), false);
+      assert.notEqual(lumine.workspace.paneForItem(right.editor), null);
     });
 
-    it("drops the original saved snapshot after a round trip through another path", async () => {
+    it("drops the original saved snapshot after a round trip through another path", async (t) => {
       const { editor, filePath } = await openSavedFile("before.txt", "saved\n");
       const gate = Promise.withResolvers();
-      spyOn(TextBuffer, "load").and.returnValue(gate.promise);
+      const loadResult4 = gate.promise;
+      t.mock.method(TextBuffer, "load", () => loadResult4);
       const pending = mainModule.diffWithSavedFile();
       const snapshot = new TextBuffer({ text: "obsolete\n" });
       editor.getBuffer().setPath(path.join(tempDir, "other.txt"));
       editor.getBuffer().setPath(filePath);
       gate.resolve(snapshot);
-      expect(await pending).toBeNull();
-      expect(snapshot.isDestroyed()).toBeTrue();
-      expect(mainModule.diffView).toBeNull();
+      assert.equal(await pending, null);
+      assert.equal(snapshot.isDestroyed(), true);
+      assert.equal(mainModule.diffView, null);
     });
 
-    it("does not adopt an unrelated editor returned from a path opener", async () => {
+    it("does not adopt an unrelated editor returned from a path opener", async (t) => {
       const source = await openSavedFile("source.txt", "left\n");
       const other = await openSavedFile("unrelated.txt", "right\n");
       other.editor.setText("unrelated edits\n");
       const pane = lumine.workspace.paneForItem(source.editor);
       pane.activateItem(source.editor);
-      const event = treeTarget(path.join(tempDir, "requested.txt"));
-      spyOn(lumine.workspace, "open").and.resolveTo(other.editor);
-      spyOn(lumine.notifications, "addWarning");
-      expect(await mainModule.diffPanes(event)).toBeNull();
-      expect(other.editor.isDestroyed()).toBeFalse();
-      expect(other.editor.getText()).toBe("unrelated edits\n");
-      expect(lumine.workspace.paneForItem(other.editor)).toBe(pane);
+      const event = treeTarget(t, path.join(tempDir, "requested.txt"));
+      const openResult = other.editor;
+      t.mock.method(lumine.workspace, "open", async () => openResult);
+      t.mock.method(lumine.notifications, "addWarning", () => {});
+      assert.equal(await mainModule.diffPanes(event), null);
+      assert.equal(other.editor.isDestroyed(), false);
+      assert.equal(other.editor.getText(), "unrelated edits\n");
+      assert.equal(lumine.workspace.paneForItem(other.editor), pane);
     });
 
-    it("keeps the user's edits if the comparison is cancelled while its runtime loads", async () => {
+    it("keeps the user's edits if the comparison is cancelled while its runtime loads", async (t) => {
       await openSavedFile("left.txt", "left\n");
       const rightPath = path.join(tempDir, "right.txt");
       fs.writeFileSync(rightPath, "right\n");
       const gate = Promise.withResolvers();
-      const load = spyOn(mainModule, "loadRuntime").and.returnValue(gate.promise);
-      const pending = mainModule.diffPanes(treeTarget(rightPath));
+      const loadRuntimeResult = gate.promise;
+      const load = t.mock.method(mainModule, "loadRuntime", () => loadRuntimeResult);
+      const pending = mainModule.diffPanes(treeTarget(t, rightPath));
       try {
-        await pollUntil(() => load.calls.any());
+        await pollUntil(() => load.mock.callCount() > 0);
         const [right] = lumine.workspace.getTextEditorsForPath(rightPath);
         tempEditors.push(right);
         right.setText("my unsaved changes\n");
         mainModule.disable();
-        expect(right.isDestroyed()).toBeFalse();
-        expect(right.getText()).toBe("my unsaved changes\n");
+        assert.equal(right.isDestroyed(), false);
+        assert.equal(right.getText(), "my unsaved changes\n");
       } finally {
         gate.resolve();
         await pending;
       }
     });
 
-    it("keeps a tab renamed back to the same spelling after the comparison starts", async () => {
+    it("keeps a tab renamed back to the same spelling after the comparison starts", async (t) => {
       await openSavedFile("left.txt", "left\n");
       const target = path.join(tempDir, "target.txt");
       fs.writeFileSync(target, "right\n");
-      await mainModule.diffPanes(treeTarget(target), null, { autoDiff: false });
+      await mainModule.diffPanes(treeTarget(t, target), null, { autoDiff: false });
       const { editor2 } = comparedEditors();
       tempEditors.push(editor2);
       editor2.getBuffer().setPath(path.join(tempDir, "next.txt"));
       editor2.getBuffer().setPath(target);
       mainModule.disable();
-      expect(editor2.isDestroyed()).toBeFalse();
+      assert.equal(editor2.isDestroyed(), false);
     });
 
-    it("keeps a created comparison tab when it becomes the next target", async () => {
+    it("keeps a created comparison tab when it becomes the next target", async (t) => {
       const { editor: sourceEditor } = await openSavedFile("tab-source.txt", "source\n");
       const targetPath = path.join(tempDir, "tab-target.txt");
       fs.writeFileSync(targetPath, "target\n");
-      const treeEvent = treeTarget(targetPath);
+      const treeEvent = treeTarget(t, targetPath);
       await mainModule.diffPanes(treeEvent, null, { autoDiff: false, muteNotifications: true });
       const targetEditor = comparedEditors().editor2;
       await targetEditor.getBuffer().getFileWatchStartPromise();
@@ -435,31 +446,32 @@ describe("diff-view", () => {
 
       await mainModule.diffPanes(tabEvent, null, { autoDiff: false, muteNotifications: true });
 
-      expect(targetEditor.isDestroyed()).toBe(false);
-      expect(comparedEditors().editor2).toBe(targetEditor);
+      assert.equal(targetEditor.isDestroyed(), false);
+      assert.equal(comparedEditors().editor2, targetEditor);
     });
 
-    it("keeps unsaved changes in a created tab when starting its Git diff", async () => {
+    it("keeps unsaved changes in a created tab when starting its Git diff", async (t) => {
       await openSavedFile("git-created-source.txt", "source\n");
       const targetPath = path.join(tempDir, "git-created-target.txt");
       fs.writeFileSync(targetPath, "target\n");
-      const treeEvent = treeTarget(targetPath);
+      const treeEvent = treeTarget(t, targetPath);
       await mainModule.diffPanes(treeEvent, null, { autoDiff: false, muteNotifications: true });
       const targetEditor = comparedEditors().editor2;
       await targetEditor.getBuffer().getFileWatchStartPromise();
       tempEditors.push(targetEditor);
       targetEditor.setText("unsaved target\n");
-      spyOn(lumine.repositories, "resolveForPath").and.returnValue(
-        Promise.resolve({ getFileAtRevision: () => Promise.resolve("head target\n") }),
-      );
+      const resolveForPathResult2 = Promise.resolve({
+        getFileAtRevision: () => Promise.resolve("head target\n"),
+      });
+      t.mock.method(lumine.repositories, "resolveForPath", () => resolveForPathResult2);
       const tabEvent = tabTarget(targetEditor);
 
       await mainModule.diffGit(tabEvent);
 
-      expect(targetEditor.isDestroyed()).toBe(false);
-      expect(comparedEditors().editor1).toBe(targetEditor);
-      expect(comparedEditors().editor1.getText()).toBe("unsaved target\n");
-      expect(comparedEditors().editor2.getText()).toBe("head target\n");
+      assert.equal(targetEditor.isDestroyed(), false);
+      assert.equal(comparedEditors().editor1, targetEditor);
+      assert.equal(comparedEditors().editor1.getText(), "unsaved target\n");
+      assert.equal(comparedEditors().editor2.getText(), "head target\n");
     });
 
     it("compares a clicked inactive tab with its own buffer and selection", async () => {
@@ -476,10 +488,10 @@ describe("diff-view", () => {
       await lumine.commands.dispatch(target, "diff-view:enable");
 
       const { editor1, editor2 } = comparedEditors();
-      expect(editor1).toBe(active.editor);
-      expect(editor2.getBuffer()).toBe(clicked.editor.getBuffer());
-      expect(editor2.getSelectedBufferRange()).toEqual(selection);
-      expect(clicked.editor.getSelectedBufferRange()).toEqual(selection);
+      assert.equal(editor1, active.editor);
+      assert.equal(editor2.getBuffer(), clicked.editor.getBuffer());
+      assert.deepEqual(editor2.getSelectedBufferRange(), selection);
+      assert.deepEqual(clicked.editor.getSelectedBufferRange(), selection);
     });
 
     it("compares the registered inactive editor with its own saved file", async () => {
@@ -488,21 +500,26 @@ describe("diff-view", () => {
       const active = await openSavedFile("other.txt", "other saved\n");
       const pane = lumine.workspace.paneForItem(clicked.editor);
       const { target } = tabTarget(clicked.editor);
-      expect(pane.getActiveItem()).toBe(active.editor);
+      assert.equal(pane.getActiveItem(), active.editor);
 
       await lumine.commands.dispatch(target, "diff-view:diff-with-saved-file");
 
-      expect(comparedEditors().editor1).toBe(clicked.editor);
-      expect(comparedEditors().editor2.getText()).toBe("clicked saved\n");
-      expect(pane.getActiveItem()).toBe(clicked.editor);
+      assert.equal(comparedEditors().editor1, clicked.editor);
+      assert.equal(comparedEditors().editor2.getText(), "clicked saved\n");
+      assert.equal(pane.getActiveItem(), clicked.editor);
     });
 
-    it("does not replace an explicit empty editor with Git HEAD", async () => {
+    it("does not replace an explicit empty editor with Git HEAD", async (t) => {
       const { editor } = await openSavedFile("explicit.txt", "left\n");
       lumine.workspace.getActivePane().splitRight();
       const emptyEditor = await lumine.workspace.open();
-      const repositoryForPath = spyOn(lumine.repositories, "resolveForPath").and.returnValue(
-        Promise.resolve({ getFileAtRevision: () => Promise.resolve("git head\n") }),
+      const resolveForPathResult3 = Promise.resolve({
+        getFileAtRevision: () => Promise.resolve("git head\n"),
+      });
+      const repositoryForPath = t.mock.method(
+        lumine.repositories,
+        "resolveForPath",
+        () => resolveForPathResult3,
       );
 
       await mainModule.diffEditors(editor, emptyEditor, {
@@ -510,103 +527,111 @@ describe("diff-view", () => {
         muteNotifications: true,
       });
 
-      expect(comparedEditors().editor2).toBe(emptyEditor);
-      expect(comparedEditors().editor2.getText()).toBe("");
-      expect(repositoryForPath).not.toHaveBeenCalled();
+      assert.equal(comparedEditors().editor2, emptyEditor);
+      assert.equal(comparedEditors().editor2.getText(), "");
+      assert.equal(repositoryForPath.mock.callCount(), 0);
     });
 
-    it("does not replace a selected empty file with Git HEAD", async () => {
+    it("does not replace a selected empty file with Git HEAD", async (t) => {
       await openSavedFile("empty-target-left.txt", "left\n");
       const emptyPath = path.join(tempDir, "empty-target.txt");
       fs.writeFileSync(emptyPath, "");
-      const repositoryForPath = spyOn(lumine.repositories, "resolveForPath").and.returnValue(
-        Promise.resolve({ getFileAtRevision: () => Promise.resolve("git head\n") }),
+      const resolveForPathResult4 = Promise.resolve({
+        getFileAtRevision: () => Promise.resolve("git head\n"),
+      });
+      const repositoryForPath = t.mock.method(
+        lumine.repositories,
+        "resolveForPath",
+        () => resolveForPathResult4,
       );
-      const event = treeTarget(emptyPath);
+      const event = treeTarget(t, emptyPath);
 
       await mainModule.diffPanes(event, null, { autoDiff: false, muteNotifications: true });
 
       const targetBuffer = comparedEditors().editor2.getBuffer();
       await targetBuffer.getFileWatchStartPromise();
-      expect(comparedEditors().editor2.getText()).toBe("");
-      expect(repositoryForPath).not.toHaveBeenCalled();
+      assert.equal(comparedEditors().editor2.getText(), "");
+      assert.equal(repositoryForPath.mock.callCount(), 0);
       mainModule.disable();
       if (!targetBuffer.isDestroyed()) targetBuffer.setPath(null);
     });
 
-    it("computes a quick Git fallback even when auto diff is disabled", async () => {
+    it("computes a quick Git fallback even when auto diff is disabled", async (t) => {
       await openSavedFile("quick-git.txt", "working tree\n");
-      spyOn(lumine.repositories, "resolveForPath").and.returnValue(
-        Promise.resolve({ getFileAtRevision: () => Promise.resolve("git head\n") }),
-      );
+      const resolveForPathResult5 = Promise.resolve({
+        getFileAtRevision: () => Promise.resolve("git head\n"),
+      });
+      t.mock.method(lumine.repositories, "resolveForPath", () => resolveForPathResult5);
 
       await mainModule.diffPanes(null, null, { autoDiff: false, muteNotifications: true });
 
-      expect(comparedEditors().editor2.getText()).toBe("git head\n");
-      expect(mainModule.diffView.getNumDifferences()).toBe(1);
+      assert.equal(comparedEditors().editor2.getText(), "git head\n");
+      assert.equal(mainModule.diffView.getNumDifferences(), 1);
     });
 
-    it("does not insert the word Mixed into a Git snapshot", async () => {
+    it("does not insert the word Mixed into a Git snapshot", async (t) => {
       await openSavedFile("mixed.txt", "one\r\ntwo\n");
-      spyOn(lumine.repositories, "resolveForPath").and.returnValue(
-        Promise.resolve({ getFileAtRevision: () => Promise.resolve("one\nchanged\n") }),
-      );
+      const resolveForPathResult6 = Promise.resolve({
+        getFileAtRevision: () => Promise.resolve("one\nchanged\n"),
+      });
+      t.mock.method(lumine.repositories, "resolveForPath", () => resolveForPathResult6);
 
       await mainModule.diffGit();
 
-      expect(comparedEditors().editor2.getText()).toBe("one\nchanged\n");
-      expect(comparedEditors().editor2.getText()).not.toContain("Mixed");
+      assert.equal(comparedEditors().editor2.getText(), "one\nchanged\n");
+      assert.ok(!comparedEditors().editor2.getText().includes("Mixed"));
     });
 
-    it("shows the Git target when another tab was active", async () => {
+    it("shows the Git target when another tab was active", async (t) => {
       const active = await openSavedFile("git-active.txt", "active\n");
       const target = await openSavedFile("git-target.txt", "target\n");
       const targetPane = lumine.workspace.paneForItem(target.editor);
       targetPane.activateItem(active.editor);
-      spyOn(lumine.repositories, "resolveForPath").and.returnValue(
-        Promise.resolve({ getFileAtRevision: () => Promise.resolve("head target\n") }),
-      );
-      const event = treeTarget(target.filePath);
+      const resolveForPathResult7 = Promise.resolve({
+        getFileAtRevision: () => Promise.resolve("head target\n"),
+      });
+      t.mock.method(lumine.repositories, "resolveForPath", () => resolveForPathResult7);
+      const event = treeTarget(t, target.filePath);
 
       await mainModule.diffGit(event);
 
-      expect(comparedEditors().editor1).toBe(target.editor);
-      expect(targetPane.getActiveItem()).toBe(target.editor);
+      assert.equal(comparedEditors().editor1, target.editor);
+      assert.equal(targetPane.getActiveItem(), target.editor);
     });
 
-    it("leaves the comparison alone when a clicked target loses its registration or path", async () => {
+    it("leaves the comparison alone when a clicked target loses its registration or path", async (t) => {
       const active = await openSavedFile("left.txt", "left\n");
       lumine.workspace.getActivePane().splitRight();
       const right = await openSavedFile("right.txt", "right\n");
       await mainModule.diffEditors(active.editor, right.editor, { autoDiff: false });
       const comparison = mainModule.diffView;
-      const retired = treeTarget(right.filePath);
+      const retired = treeTarget(t, right.filePath);
       const tab = tabTarget(right.editor);
-      expect(lumine.commands.canDispatch(tab.target, "diff-view:enable")).toBe(true);
+      assert.equal(lumine.commands.canDispatch(tab.target, "diff-view:enable"), true);
 
-      const pathless = treeTarget(null, "synthetic-root");
-      expect(lumine.commands.canDispatch(pathless.target, "diff-view:enable")).toBe(false);
-      expect(await mainModule.diffPanes(pathless)).toBeNull();
+      const pathless = treeTarget(t, null, "synthetic-root");
+      assert.equal(lumine.commands.canDispatch(pathless.target, "diff-view:enable"), false);
+      assert.equal(await mainModule.diffPanes(pathless), null);
       pathless.provider.dispose();
-      expect(lumine.commands.canDispatch(retired.target, "diff-view:enable")).toBe(true);
+      assert.equal(lumine.commands.canDispatch(retired.target, "diff-view:enable"), true);
       retired.provider.dispose();
-      retired.getEntryForTarget.calls.reset();
+      retired.getEntryForTarget.mock.resetCalls();
       tab.registration.dispose();
 
       for (const event of [retired, tab]) {
-        expect(lumine.commands.canDispatch(event.target, "diff-view:enable")).toBe(false);
-        expect(lumine.commands.canDispatch(event.target, "diff-view:git-head")).toBe(false);
-        expect(await mainModule.diffPanes(event)).toBeNull();
+        assert.equal(lumine.commands.canDispatch(event.target, "diff-view:enable"), false);
+        assert.equal(lumine.commands.canDispatch(event.target, "diff-view:git-head"), false);
+        assert.equal(await mainModule.diffPanes(event), null);
       }
-      expect(retired.getEntryForTarget).not.toHaveBeenCalled();
-      expect(mainModule.diffView).toBe(comparison);
+      assert.equal(retired.getEntryForTarget.mock.callCount(), 0);
+      assert.equal(mainModule.diffView, comparison);
     });
   });
 
   describe("diff request failures", () => {
-    it("handles a rejected editor request without an unhandled rejection", async () => {
+    it("handles a rejected editor request without an unhandled rejection", async (t) => {
       const errors = [];
-      spyOn(lumine.notifications, "addError").and.callFake((_title, options) =>
+      t.mock.method(lumine.notifications, "addError", (_title, options) =>
         errors.push(options.detail),
       );
 
@@ -615,23 +640,26 @@ describe("diff-view", () => {
         Promise.reject(new Error("editor request failed")),
       );
 
-      expect(result).toBeNull();
-      expect(errors).toEqual(["editor request failed"]);
-      expect(mainModule.diffView).toBeNull();
+      assert.equal(result, null);
+      assert.deepEqual(errors, ["editor request failed"]);
+      assert.equal(mainModule.diffView, null);
     });
 
-    it("reports a synchronous quick-diff setup failure", async () => {
-      spyOn(lumine.workspace, "getTextEditors").and.returnValue([]);
-      spyOn(lumine.workspace, "buildTextEditor").and.throwError("could not build editor");
+    it("reports a synchronous quick-diff setup failure", async (t) => {
+      const getTextEditorsResult = [];
+      t.mock.method(lumine.workspace, "getTextEditors", () => getTextEditorsResult);
+      t.mock.method(lumine.workspace, "buildTextEditor", () => {
+        throw new Error("could not build editor");
+      });
       const errors = [];
-      spyOn(lumine.notifications, "addError").and.callFake((_title, options) =>
+      t.mock.method(lumine.notifications, "addError", (_title, options) =>
         errors.push(options.detail),
       );
 
       const result = await mainModule.diffPanes();
 
-      expect(result).toBeNull();
-      expect(errors).toEqual(["could not build editor"]);
+      assert.equal(result, null);
+      assert.deepEqual(errors, ["could not build editor"]);
     });
 
     it("cleans up a stale request without replacing the newer diff", async () => {
@@ -654,8 +682,8 @@ describe("diff-view", () => {
       resolveStale({ editor1, editor2: staleEditor, createdEditor2: true });
       await stale;
 
-      expect(mainModule.diffView).toBe(currentDiff);
-      expect(staleEditor.isDestroyed()).toBe(true);
+      assert.equal(mainModule.diffView, currentDiff);
+      assert.equal(staleEditor.isDestroyed(), true);
     });
 
     it("does not let a second quick diff reuse the first request's scratch editor", async () => {
@@ -676,34 +704,33 @@ describe("diff-view", () => {
 
       await Promise.all([first, second]);
 
-      expect(firstScratch.isDestroyed()).toBe(true);
-      expect(secondScratch).not.toBe(firstScratch);
-      expect(secondScratch.isDestroyed()).toBe(false);
-      expect(mainModule.diffView._editorDiffExtender2.getEditor()).toBe(secondScratch);
-      expect(lumine.workspace.getCenter().getPanes().length).toBe(initialPaneCount + 1);
+      assert.equal(firstScratch.isDestroyed(), true);
+      assert.notEqual(secondScratch, firstScratch);
+      assert.equal(secondScratch.isDestroyed(), false);
+      assert.equal(mainModule.diffView._editorDiffExtender2.getEditor(), secondScratch);
+      assert.equal(lumine.workspace.getCenter().getPanes().length, initialPaneCount + 1);
     });
 
-    it("does not undo a soft-wrap change made while setup is waiting", async () => {
+    it("does not undo a soft-wrap change made while setup is waiting", async (t) => {
       const { editor1 } = await openEditorsSideBySide("left\n", "right\n");
       editor1.setSoftWrapped(false);
       let resolveGitSetup;
-      const setupGitRepo = spyOn(mainModule, "_setupGitRepo").and.returnValue(
-        new Promise((resolve) => {
-          resolveGitSetup = resolve;
-        }),
-      );
+      const mockResult = new Promise((resolve) => {
+        resolveGitSetup = resolve;
+      });
+      const setupGitRepo = t.mock.method(mainModule, "_setupGitRepo", () => mockResult);
       const pending = mainModule.diffPanes(null, null, {
         turnOffSoftWrap: true,
         muteNotifications: true,
       });
-      await pollUntil(() => setupGitRepo.calls.count() === 1);
+      await pollUntil(() => setupGitRepo.mock.callCount() === 1);
 
       editor1.setSoftWrapped(true);
       mainModule.disable();
       resolveGitSetup();
       await pending;
 
-      expect(editor1.isSoftWrapped()).toBe(true);
+      assert.equal(editor1.isSoftWrapped(), true);
     });
 
     it("does not recommit after an update subscriber disables the diff", async () => {
@@ -717,9 +744,9 @@ describe("diff-view", () => {
         muteNotifications: true,
       });
 
-      expect(result).toBeNull();
-      expect(mainModule.diffView).toBeNull();
-      expect(mainModule.contextMenuSubscriptions).toBeNull();
+      assert.equal(result, null);
+      assert.equal(mainModule.diffView, null);
+      assert.equal(mainModule.contextMenuSubscriptions, null);
       subscription.dispose();
     });
   });
@@ -736,8 +763,8 @@ describe("diff-view", () => {
         () => mainModule.diffView != null && mainModule.diffView.getNumDifferences() === 2,
       );
 
-      expect(mainModule.isEnabled).toBe(true);
-      expect(mainModule.diffView.getNumDifferences()).toBe(2);
+      assert.equal(mainModule.isEnabled, true);
+      assert.equal(mainModule.diffView.getNumDifferences(), 2);
 
       const classesOf = (editor) =>
         editor
@@ -745,14 +772,14 @@ describe("diff-view", () => {
           .map((decoration) => decoration.getProperties().class)
           .join(" ");
       const allClasses = classesOf(editor1) + " " + classesOf(editor2);
-      expect(allClasses).toContain("diff-view-added");
-      expect(allClasses).toContain("diff-view-removed");
+      assert.ok(allClasses.includes("diff-view-added"));
+      assert.ok(allClasses.includes("diff-view-removed"));
 
       // one side must carry the added highlight and the other the removed one
       const added = /diff-view-added/.test(classesOf(editor1)) ? editor1 : editor2;
       const removed = added === editor1 ? editor2 : editor1;
-      expect(classesOf(added)).toContain("diff-view-added");
-      expect(classesOf(removed)).toContain("diff-view-removed");
+      assert.ok(classesOf(added).includes("diff-view-added"));
+      assert.ok(classesOf(removed).includes("diff-view-removed"));
     });
 
     it("closes the center document from a footer control while retaining its diff", async () => {
@@ -767,11 +794,11 @@ describe("diff-view", () => {
         "core:close",
       );
 
-      expect(closingEditor.isDestroyed()).toBe(true);
-      expect(mainModule.isEnabled).toBe(true);
-      expect(mainModule.footerView).toBe(footer);
-      expect(editor1.isDestroyed()).toBe(false);
-      expect(editor2.isDestroyed()).toBe(false);
+      assert.equal(closingEditor.isDestroyed(), true);
+      assert.equal(mainModule.isEnabled, true);
+      assert.equal(mainModule.footerView, footer);
+      assert.equal(editor1.isDestroyed(), false);
+      assert.equal(editor2.isDestroyed(), false);
     });
 
     it("shows the footer panel with the number of differences", async () => {
@@ -785,14 +812,11 @@ describe("diff-view", () => {
       );
 
       const footer = workspaceElement.querySelector(".diff-view-ui");
-      expect(footer).not.toBeNull();
-      expect(footer.querySelector(".num-diff-text").textContent).toBe("difference");
+      assert.notEqual(footer, null);
+      assert.equal(footer.querySelector(".num-diff-text").textContent, "difference");
     });
 
     describe("when the diff runs out of its compute budget", () => {
-      // jsdiff spends the budget against Date.now, which the harness freezes.
-      beforeEach(() => jasmine.useRealClock());
-
       // Every other line differs, which is the shape the O(ND) diff costs the
       // most on. A 1ms budget makes it give up regardless of the machine.
       function pathologicalPair(differences) {
@@ -820,26 +844,27 @@ describe("diff-view", () => {
             "too many differences",
         );
 
-        expect(workspaceElement.querySelector(".diff-view-ui .num-diff-value").textContent).toBe(
+        assert.equal(
+          workspaceElement.querySelector(".diff-view-ui .num-diff-value").textContent,
           "",
         );
-        expect(editor1.getDecorations({ type: "line" }).length).toBe(0);
-        expect(editor2.getDecorations({ type: "line" }).length).toBe(0);
+        assert.ok(editor1.getDecorations({ type: "line" }).length === 0);
+        assert.ok(editor2.getDecorations({ type: "line" }).length === 0);
       });
 
-      it("warns with the budget it gave up at", async () => {
+      it("warns with the budget it gave up at", async (t) => {
         const [text1, text2] = pathologicalPair(500);
         const { editor1, editor2 } = await openEditorsSideBySide(text1, text2);
         const warnings = [];
-        spyOn(lumine.notifications, "addWarning").and.callFake((title, options) =>
+        t.mock.method(lumine.notifications, "addWarning", (title, options) =>
           warnings.push(options.detail),
         );
 
         mainModule.diffEditors(editor1, editor2, { autoDiff: false, computeTimeout: 1 });
         await pollUntil(() => warnings.length > 0);
 
-        expect(warnings[0]).toContain("1ms");
-        expect(warnings[0]).toContain("Compute Timeout");
+        assert.ok(warnings[0].includes("1ms"));
+        assert.ok(warnings[0].includes("Compute Timeout"));
       });
 
       it("draws the diff normally once the budget allows it", async () => {
@@ -855,7 +880,7 @@ describe("diff-view", () => {
           () => mainModule.diffView != null && mainModule.diffView.getNumDifferences() === 500,
         );
 
-        expect(editor1.getDecorations({ type: "line" }).length).toBeGreaterThan(0);
+        assert.ok(editor1.getDecorations({ type: "line" }).length > 0);
       });
     });
 
@@ -869,15 +894,15 @@ describe("diff-view", () => {
 
       mainModule.disable();
 
-      expect(mainModule.isEnabled).toBe(false);
-      expect(mainModule.diffView).toBeNull();
-      expect(mainModule.footerView).toBeNull();
+      assert.equal(mainModule.isEnabled, false);
+      assert.equal(mainModule.diffView, null);
+      assert.equal(mainModule.footerView, null);
       const lineClasses = editor1
         .getDecorations({ type: "line" })
         .map((decoration) => decoration.getProperties().class)
         .join(" ");
-      expect(lineClasses).not.toContain("diff-view-added");
-      expect(lineClasses).not.toContain("diff-view-removed");
+      assert.ok(!lineClasses.includes("diff-view-added"));
+      assert.ok(!lineClasses.includes("diff-view-removed"));
     });
   });
 
@@ -898,7 +923,7 @@ describe("diff-view", () => {
       // the dev tools with nothing in the console to say why.
       editor2.setText("one line\n");
 
-      expect(() => mainModule.diffView._syncViewZoneHeights()).not.toThrow();
+      assert.doesNotThrow(() => mainModule.diffView._syncViewZoneHeights());
     });
 
     it("removes obsolete view zones until a fresh comparison catches up", async () => {
@@ -918,20 +943,26 @@ describe("diff-view", () => {
       await new Promise((resolve) => requestAnimationFrame(resolve));
       const extender = mainModule.diffView._editorDiffExtender2;
       const zonesBefore = extender.getViewZones().slice();
-      expect(zonesBefore.length).toBeGreaterThan(0);
+      assert.ok(zonesBefore.length > 0);
 
       editor2.setText("one line\n");
       mainModule.diffView._syncViewZoneHeights();
 
       // Recomputing against stale chunks would place spacers at the wrong rows,
       // and retaining their old spacers would misalign the edited document too.
-      expect(zonesBefore.every((zone) => zone.marker.isDestroyed())).toBe(true);
-      expect(extender.getViewZones()).toEqual([]);
+      assert.equal(
+        zonesBefore.every((zone) => zone.marker.isDestroyed()),
+        true,
+      );
+      assert.deepEqual(extender.getViewZones(), []);
 
       await mainModule.updateDiff({ editor1, editor2 });
       mainModule.diffView._syncViewZoneHeights();
-      expect(extender.getViewZones().length).toBeGreaterThan(0);
-      expect(extender.getViewZones().every((zone) => !zonesBefore.includes(zone))).toBe(true);
+      assert.ok(extender.getViewZones().length > 0);
+      assert.equal(
+        extender.getViewZones().every((zone) => !zonesBefore.includes(zone)),
+        true,
+      );
     });
   });
 
@@ -952,58 +983,58 @@ describe("diff-view", () => {
 
       // A style written behind the pane's back holds only until the next thing
       // that reads the model, and then the panes spring back.
-      expect(pane1.getFlexScale()).toBe(1);
-      expect(pane2.getFlexScale()).toBe(1);
+      assert.equal(pane1.getFlexScale(), 1);
+      assert.equal(pane2.getFlexScale(), 1);
     });
   });
 
   describe("highlight colors", () => {
     it("uses package CSS variables with syntax color fallbacks", () => {
       const stylesheet = fs.readFileSync(
-        path.join(__dirname, "..", "styles", "diff-view.css"),
+        path.join(__dirname, "../..", "styles", "diff-view.css"),
         "utf8",
       );
 
-      expect(stylesheet).toContain("var(--diff-view-added-color, var(--syntax-color-added))");
-      expect(stylesheet).toContain("var(--diff-view-removed-color, var(--syntax-color-removed))");
+      assert.ok(stylesheet.includes("var(--diff-view-added-color, var(--syntax-color-added))"));
+      assert.ok(stylesheet.includes("var(--diff-view-removed-color, var(--syntax-color-removed))"));
     });
 
     it("does not register redundant color settings", () => {
       const { configSchema } = lumine.packages.getActivePackage("diff-view").metadata;
-      expect(configSchema.overrideThemeColors).toBeUndefined();
-      expect(configSchema.addedColor).toBeUndefined();
-      expect(configSchema.removedColor).toBeUndefined();
+      assert.equal(configSchema.overrideThemeColors, undefined);
+      assert.equal(configSchema.addedColor, undefined);
+      assert.equal(configSchema.removedColor, undefined);
     });
   });
 
   describe("provided services", () => {
     it("provides the diff-view control service", async () => {
       const service = mainModule.provideDiffView();
-      expect(typeof service.getMarkerLayers).toBe("function");
-      expect(typeof service.diffEditors).toBe("function");
-      expect(typeof service.disable).toBe("function");
+      assert.equal(typeof service.getMarkerLayers, "function");
+      assert.equal(typeof service.diffEditors, "function");
+      assert.equal(typeof service.disable, "function");
 
       const { editor1, editor2 } = await openEditorsSideBySide("x\ny\n", "x\nz\n");
       const layersPromise = service.getMarkerLayers();
       service.diffEditors(editor1, editor2, { autoDiff: false, muteNotifications: true });
       const layers = await layersPromise;
-      expect(layers.editor1.lineMarkerLayer).toBeDefined();
-      expect(layers.editor2.lineMarkerLayer).toBeDefined();
-      expect(layers.editor1.id).toBe(editor1.id);
+      assert.notEqual(layers.editor1.lineMarkerLayer, undefined);
+      assert.notEqual(layers.editor2.lineMarkerLayer, undefined);
+      assert.equal(layers.editor1.id, editor1.id);
 
       service.disable();
-      expect(mainModule.isEnabled).toBe(false);
+      assert.equal(mainModule.isEnabled, false);
     });
 
     it("declares the diff-view service and no split-diff alias", () => {
       const { providedServices } = lumine.packages.getActivePackage("diff-view").metadata;
-      expect(providedServices["diff-view"].versions["1.0.0"]).toBe("provideDiffView");
-      expect(providedServices["split-diff"]).toBeUndefined();
+      assert.equal(providedServices["diff-view"].versions["1.0.0"], "provideDiffView");
+      assert.equal(providedServices["split-diff"], undefined);
     });
 
     it("provides the scrollbar-marker data surface on the service", async () => {
       const service = mainModule.provideDiffView();
-      expect(service.getDiffView()).toBeNull();
+      assert.equal(service.getDiffView(), null);
 
       let latest = null;
       const subscription = service.onDidUpdate((data) => {
@@ -1014,11 +1045,11 @@ describe("diff-view", () => {
       mainModule.diffEditors(editor1, editor2, { autoDiff: false, muteNotifications: true });
       await pollUntil(() => latest != null && latest.chunks != null);
 
-      expect(latest.editor1).toBe(editor1);
-      expect(latest.editor2).toBe(editor2);
-      expect(latest.addedColorSide).toBe("left");
-      expect(service.getDiffView().chunks.length).toBeGreaterThan(0);
-      expect(service.getDiffView().addedColorSide).toBe("left");
+      assert.equal(latest.editor1, editor1);
+      assert.equal(latest.editor2, editor2);
+      assert.equal(latest.addedColorSide, "left");
+      assert.ok(service.getDiffView().chunks.length > 0);
+      assert.equal(service.getDiffView().addedColorSide, "left");
 
       subscription.dispose();
     });

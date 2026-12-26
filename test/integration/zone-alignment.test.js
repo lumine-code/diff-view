@@ -1,11 +1,20 @@
-const DiffView = require("../lib/diff-display");
-const { computeDiff } = require("../lib/compute-diff");
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+
+function isCloseTo(actual, expected, precision = 2) {
+  if (actual === null || expected === null) throw new TypeError("Expected numbers");
+  if (Math.abs(expected) === Infinity) return actual === expected;
+  const scale = 10 ** (precision + 1);
+  return Math.round(Math.abs(expected - actual) * scale) <= (10 ** -precision / 2) * scale;
+}
+const DiffView = require("../../lib/diff-display");
+const { computeDiff } = require("../../lib/compute-diff");
 
 describe("view zone alignment", () => {
   let editor1, editor2, diffView;
 
   beforeEach(async () => {
-    jasmine.attachToDOM(lumine.views.getView(lumine.workspace));
+    globalThis.attachToDOM(lumine.views.getView(lumine.workspace));
     editor1 = await lumine.workspace.open();
     lumine.workspace.getActivePane().splitRight();
     editor2 = await lumine.workspace.open();
@@ -30,7 +39,7 @@ describe("view zone alignment", () => {
       editor1.getScreenLineCount() * lineHeight + totalZoneHeight(diffView._editorDiffExtender1);
     const side2 =
       editor2.getScreenLineCount() * lineHeight + totalZoneHeight(diffView._editorDiffExtender2);
-    expect(side1).toBe(side2);
+    assert.equal(side1, side2);
   }
 
   function renderEditors() {
@@ -41,7 +50,7 @@ describe("view zone alignment", () => {
   it("balances the first resized frame with no debounce on either side", async () => {
     const root = lumine.workspace.getElement();
     const previous = root.style.cssText;
-    const SyncScroll = require("../lib/sync-scroll");
+    const SyncScroll = require("../../lib/sync-scroll");
     let sync;
     try {
       root.style.cssText = "position:fixed;inset:0;width:1000px;height:500px";
@@ -75,8 +84,8 @@ describe("view zone alignment", () => {
           observer.observe(root);
           root.style.width = width + "px";
         });
-        expect(editor1.getSoftWrapColumn()).not.toBe(oldColumn);
-        expect(positions[0]).toBeCloseTo(positions[1], 0);
+        assert.notEqual(editor1.getSoftWrapColumn(), oldColumn);
+        assert.ok(isCloseTo(positions[0], positions[1], 0));
       }
     } finally {
       sync?.dispose();
@@ -100,7 +109,7 @@ describe("view zone alignment", () => {
       };
       compare();
       const oldZones = diffView._editorDiffExtender2.getViewZones().slice();
-      expect(oldZones.length).toBe(1);
+      assert.equal(oldZones.length, 1);
       expectHeightsBalanced();
 
       const edited = editedSide === "left" ? editor1 : editor2;
@@ -112,20 +121,23 @@ describe("view zone alignment", () => {
         ],
         "changed",
       );
-      expect(edited.getLineCount()).toBe(lineCount);
-      expect(oldZones.every((zone) => zone.marker.isDestroyed())).toBe(true);
-      expect(diffView._editorDiffExtender1.getViewZones()).toEqual([]);
-      expect(diffView._editorDiffExtender2.getViewZones()).toEqual([]);
+      assert.equal(edited.getLineCount(), lineCount);
+      assert.equal(
+        oldZones.every((zone) => zone.marker.isDestroyed()),
+        true,
+      );
+      assert.deepEqual(diffView._editorDiffExtender1.getViewZones(), []);
+      assert.deepEqual(diffView._editorDiffExtender2.getViewZones(), []);
 
       // A queued layout callback must not recreate spacers from chunks whose
       // line numbers still fit, but whose source text is no longer current.
       diffView._syncViewZoneHeights();
-      expect(diffView._editorDiffExtender1.getViewZones()).toEqual([]);
-      expect(diffView._editorDiffExtender2.getViewZones()).toEqual([]);
+      assert.deepEqual(diffView._editorDiffExtender1.getViewZones(), []);
+      assert.deepEqual(diffView._editorDiffExtender2.getViewZones(), []);
 
       diffView.clearDiff();
       compare();
-      expect(diffView._editorDiffExtender2.getViewZones().length).toBe(1);
+      assert.equal(diffView._editorDiffExtender2.getViewZones().length, 1);
       expectHeightsBalanced();
     });
   }
@@ -152,8 +164,8 @@ describe("view zone alignment", () => {
 
       const empty = emptySide === "left" ? editor1 : editor2;
       const populated = emptySide === "left" ? editor2 : editor1;
-      expect(empty.getLineCount()).toBe(1);
-      expect(populated.getScreenLineCount()).toBeGreaterThan(populated.getLineCount());
+      assert.equal(empty.getLineCount(), 1);
+      assert.ok(populated.getScreenLineCount() > populated.getLineCount());
       expectHeightsBalanced();
     });
   }
@@ -178,11 +190,11 @@ describe("view zone alignment", () => {
         const shorterExtender =
           longerSide === "left" ? diffView._editorDiffExtender2 : diffView._editorDiffExtender1;
         const zone = shorterExtender.getViewZones().find((z) => z.lineNumber === -1);
-        expect(zone).toBeDefined();
-        expect(zone.pixelHeight).toBe(2 * editor1.getLineHeightInPixels());
-        expect(zone.decoration.getProperties().position).toBe("before");
-        expect(zone.marker.getStartBufferPosition().toArray()).toEqual([0, 0]);
-        expect(zone.element.isConnected).toBe(true);
+        assert.notEqual(zone, undefined);
+        assert.equal(zone.pixelHeight, 2 * editor1.getLineHeightInPixels());
+        assert.equal(zone.decoration.getProperties().position, "before");
+        assert.deepEqual(zone.marker.getStartBufferPosition().toArray(), [0, 0]);
+        assert.equal(zone.element.isConnected, true);
 
         const row1 = longerSide === "left" ? 2 : 0;
         const row2 = longerSide === "right" ? 2 : 0;
@@ -191,18 +203,21 @@ describe("view zone alignment", () => {
         // Equal total heights do not prove placement: a spacer after the first
         // line would balance the files while leaving their first common text apart.
         for (const offset of [0, 1]) {
-          expect(view1.pixelPositionForBufferPosition([row1 + offset, 0]).top).toBeCloseTo(
-            view2.pixelPositionForBufferPosition([row2 + offset, 0]).top,
-            5,
+          assert.ok(
+            isCloseTo(
+              view1.pixelPositionForBufferPosition([row1 + offset, 0]).top,
+              view2.pixelPositionForBufferPosition([row2 + offset, 0]).top,
+              5,
+            ),
           );
         }
         if (wrapped) {
-          expect(
-            editor1.screenRowForBufferRow(row1 + 1) - editor1.screenRowForBufferRow(row1),
-          ).toBeGreaterThan(1);
-          expect(
-            editor2.screenRowForBufferRow(row2 + 1) - editor2.screenRowForBufferRow(row2),
-          ).toBeGreaterThan(1);
+          assert.ok(
+            editor1.screenRowForBufferRow(row1 + 1) - editor1.screenRowForBufferRow(row1) > 1,
+          );
+          assert.ok(
+            editor2.screenRowForBufferRow(row2 + 1) - editor2.screenRowForBufferRow(row2) > 1,
+          );
         }
         expectHeightsBalanced();
       });
@@ -230,15 +245,15 @@ describe("view zone alignment", () => {
 
     const lineHeight = editor1.getLineHeightInPixels();
     const rowsPerLeftLine = editor1.screenRowForBufferRow(1) - editor1.screenRowForBufferRow(0);
-    expect(rowsPerLeftLine).toBeGreaterThan(1);
-    expect(editor2.getScreenLineCount()).toBe(narrow.length);
+    assert.ok(rowsPerLeftLine > 1);
+    assert.equal(editor2.getScreenLineCount(), narrow.length);
 
     // Line 2's zone carries both debts: its own wrap difference plus the
     // deleted chunk's rows.
     const zone = diffView._editorDiffExtender2.getViewZones().find((z) => z.lineNumber === 2);
     const wrapDebt = (rowsPerLeftLine - 1) * lineHeight;
     const chunkDebt = 2 * rowsPerLeftLine * lineHeight;
-    expect(zone.pixelHeight).toBe(wrapDebt + chunkDebt);
+    assert.equal(zone.pixelHeight, wrapDebt + chunkDebt);
 
     expectHeightsBalanced();
   });
@@ -279,11 +294,10 @@ describe("view zone alignment", () => {
     // Resized in place, not recreated — recreating dropped the content height
     // for a frame and let each editor re-anchor onto a different row.
     const zoneAfter = diffView._editorDiffExtender2.getViewZones().find((z) => z.lineNumber === 2);
-    expect(zoneAfter).toBe(zoneBefore);
+    assert.equal(zoneAfter, zoneBefore);
   });
 
   it("rebalances automatically when wrap bounds change without a viewport resize", async () => {
-    jasmine.useRealClock();
     const lines = Array.from({ length: 10 }, (_, i) => `line ${i} ${"x".repeat(70)}`);
     editor1.setText(lines.join("\n"));
     const shorter = lines.slice();

@@ -1,5 +1,7 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const { Emitter } = require("lumine");
-const SyncScroll = require("../lib/sync-scroll");
+const SyncScroll = require("../../lib/sync-scroll");
 
 // A stand-in for a text editor element and its component. The component records
 // what it was told and whether it was asked to render, which is what the
@@ -51,14 +53,14 @@ function buildFakeEditor(name) {
 describe("SyncScroll", () => {
   let left, right, syncScroll;
 
-  beforeEach(() => {
+  beforeEach((t) => {
     left = buildFakeEditor("left");
     right = buildFakeEditor("right");
     const viewsByEditor = new Map([
       [left.editor, left.editorView],
       [right.editor, right.editorView],
     ]);
-    spyOn(lumine.views, "getView").and.callFake((object) => viewsByEditor.get(object));
+    t.mock.method(lumine.views, "getView", (object) => viewsByEditor.get(object));
   });
 
   afterEach(() => {
@@ -77,37 +79,37 @@ describe("SyncScroll", () => {
       left.component.setScrollTop(120);
 
       // Synchronously, with no frame or timer awaited in between.
-      expect(right.component.scrollTop).toBe(120);
-      expect(right.component.updateSyncCount).toBe(1);
+      assert.equal(right.component.scrollTop, 120);
+      assert.equal(right.component.updateSyncCount, 1);
     });
 
     it("syncs in both directions", () => {
       right.component.setScrollTop(80);
-      expect(left.component.scrollTop).toBe(80);
+      assert.equal(left.component.scrollTop, 80);
 
       left.component.setScrollTop(200);
-      expect(right.component.scrollTop).toBe(200);
+      assert.equal(right.component.scrollTop, 200);
     });
 
     it("does not render the other editor when the position did not move", () => {
       right.component.scrollTop = 50;
       left.component.setScrollTop(50);
-      expect(right.component.updateSyncCount).toBe(0);
+      assert.ok(right.component.updateSyncCount === 0);
     });
 
     it("does not bounce the scroll back and forth", () => {
       left.component.setScrollTop(300);
 
-      expect(left.component.scrollTop).toBe(300);
-      expect(right.component.scrollTop).toBe(300);
+      assert.equal(left.component.scrollTop, 300);
+      assert.equal(right.component.scrollTop, 300);
       // One hop only: the guard stops the follower's own event re-entering.
-      expect(left.component.updateSyncCount).toBe(0);
-      expect(right.component.updateSyncCount).toBe(1);
+      assert.ok(left.component.updateSyncCount === 0);
+      assert.equal(right.component.updateSyncCount, 1);
     });
 
     it("leaves horizontal scrolling alone when it was not requested", () => {
       left.component.setScrollLeft(40);
-      expect(right.component.scrollLeft).toBe(0);
+      assert.ok(right.component.scrollLeft === 0);
     });
 
     it("stops syncing once disposed", () => {
@@ -115,34 +117,42 @@ describe("SyncScroll", () => {
       syncScroll = null;
 
       left.component.setScrollTop(90);
-      expect(right.component.scrollTop).toBe(0);
+      assert.ok(right.component.scrollTop === 0);
     });
 
     for (const owner of ["source", "follower"]) {
-      it(`resumes syncing when the ${owner} component is present again`, () => {
+      it(`resumes syncing when the ${owner} component is present again`, (t) => {
         const view = owner === "source" ? left.editorView : right.editorView;
-        const component = spyOn(view, "getComponent").and.returnValue(null);
+        const originalGetComponent = view.getComponent;
+        const component = t.mock.method(view, "getComponent", () => null);
         left.component.setScrollTop(90);
-        expect(right.component.scrollTop).toBe(0);
-        expect(right.component.updateSyncCount).toBe(0);
+        assert.ok(right.component.scrollTop === 0);
+        assert.ok(right.component.updateSyncCount === 0);
 
-        component.and.callThrough();
+        component.mock.mockImplementation(originalGetComponent);
         left.component.setScrollTop(120);
-        expect(right.component.scrollTop).toBe(120);
-        expect(right.component.updateSyncCount).toBe(1);
+        assert.equal(right.component.scrollTop, 120);
+        assert.equal(right.component.updateSyncCount, 1);
       });
     }
 
-    it("reports an unexpected error and unlocks subsequent synchronization", () => {
+    it("reports an unexpected error and unlocks subsequent synchronization", (t) => {
       left.component.scrollTop = 80;
-      spyOn(lumine.workspace, "getActiveTextEditor").and.returnValue(left.editor);
-      const setTop = spyOn(right.component, "setScrollTop").and.throwError("Scroll failed");
-      expect(() => syncScroll.syncPositions()).toThrowError("Scroll failed");
+      const getActiveTextEditorResult = left.editor;
+      t.mock.method(lumine.workspace, "getActiveTextEditor", () => getActiveTextEditorResult);
+      const originalSetScrollTop = right.component.setScrollTop;
+      const setTop = t.mock.method(right.component, "setScrollTop", () => {
+        throw new Error("Scroll failed");
+      });
+      assert.throws(
+        () => syncScroll.syncPositions(),
+        (error) => error instanceof Error && error.message === "Scroll failed",
+      );
 
-      setTop.and.callThrough();
+      setTop.mock.mockImplementation(originalSetScrollTop);
       syncScroll.syncPositions();
-      expect(right.component.scrollTop).toBe(80);
-      expect(right.component.updateSyncCount).toBe(1);
+      assert.equal(right.component.scrollTop, 80);
+      assert.equal(right.component.updateSyncCount, 1);
     });
   });
 
@@ -154,27 +164,28 @@ describe("SyncScroll", () => {
     it("moves and renders the other editor in the same tick", () => {
       left.component.setScrollLeft(75);
 
-      expect(right.component.scrollLeft).toBe(75);
-      expect(right.component.updateSyncCount).toBe(1);
+      assert.equal(right.component.scrollLeft, 75);
+      assert.equal(right.component.updateSyncCount, 1);
     });
 
     it("does not render the other editor when the position did not move", () => {
       right.component.scrollLeft = 75;
       left.component.setScrollLeft(75);
-      expect(right.component.updateSyncCount).toBe(0);
+      assert.ok(right.component.updateSyncCount === 0);
     });
 
-    it("combines the enabled axes in one synchronous render when aligning positions", () => {
+    it("combines the enabled axes in one synchronous render when aligning positions", (t) => {
       right.component.scrollTop = 140;
       right.component.scrollLeft = 75;
-      spyOn(lumine.workspace, "getActiveTextEditor").and.returnValue(right.editor);
+      const getActiveTextEditorResult2 = right.editor;
+      t.mock.method(lumine.workspace, "getActiveTextEditor", () => getActiveTextEditorResult2);
 
       syncScroll.syncPositions();
 
-      expect(left.component.scrollTop).toBe(140);
-      expect(left.component.scrollLeft).toBe(75);
-      expect(left.component.updateSyncCount).toBe(1);
-      expect(right.component.updateSyncCount).toBe(0);
+      assert.equal(left.component.scrollTop, 140);
+      assert.equal(left.component.scrollLeft, 75);
+      assert.equal(left.component.updateSyncCount, 1);
+      assert.ok(right.component.updateSyncCount === 0);
     });
 
     it("includes a leader change triggered by a follower notification in one render", () => {
@@ -183,25 +194,26 @@ describe("SyncScroll", () => {
       });
       try {
         left.component.setScrollTop(120);
-        expect(right.component.scrollTop).toBe(120);
-        expect(right.component.scrollLeft).toBe(75);
-        expect(right.component.updateSyncCount).toBe(1);
-        expect(left.component.updateSyncCount).toBe(0);
+        assert.equal(right.component.scrollTop, 120);
+        assert.equal(right.component.scrollLeft, 75);
+        assert.equal(right.component.updateSyncCount, 1);
+        assert.ok(left.component.updateSyncCount === 0);
       } finally {
         subscription.dispose();
       }
     });
 
-    it("does not apply the second axis or render if the first notification disposes the link", () => {
+    it("does not apply the second axis or render if the first notification disposes the link", (t) => {
       left.component.scrollTop = 120;
       left.component.scrollLeft = 75;
-      spyOn(lumine.workspace, "getActiveTextEditor").and.returnValue(left.editor);
+      const getActiveTextEditorResult3 = left.editor;
+      t.mock.method(lumine.workspace, "getActiveTextEditor", () => getActiveTextEditorResult3);
       const subscription = right.editorView.onDidChangeScrollTop(() => syncScroll.dispose());
       try {
         syncScroll.syncPositions();
-        expect(right.component.scrollTop).toBe(120);
-        expect(right.component.scrollLeft).toBe(0);
-        expect(right.component.updateSyncCount).toBe(0);
+        assert.equal(right.component.scrollTop, 120);
+        assert.ok(right.component.scrollLeft === 0);
+        assert.ok(right.component.updateSyncCount === 0);
       } finally {
         subscription.dispose();
       }
@@ -213,8 +225,8 @@ describe("SyncScroll", () => {
     syncScroll = new SyncScroll(left.editor, right.editor, false);
     try {
       left.component.setScrollTop(120);
-      expect(right.component.scrollTop).toBe(0);
-      expect(right.component.updateSyncCount).toBe(0);
+      assert.ok(right.component.scrollTop === 0);
+      assert.ok(right.component.updateSyncCount === 0);
     } finally {
       subscription.dispose();
     }
@@ -225,22 +237,23 @@ describe("SyncScroll", () => {
       syncScroll = new SyncScroll(left.editor, right.editor, false);
     });
 
-    it("aligns from the active editor", () => {
+    it("aligns from the active editor", (t) => {
       right.component.scrollTop = 140;
-      spyOn(lumine.workspace, "getActiveTextEditor").and.returnValue(right.editor);
+      const getActiveTextEditorResult4 = right.editor;
+      t.mock.method(lumine.workspace, "getActiveTextEditor", () => getActiveTextEditorResult4);
 
       syncScroll.syncPositions();
 
-      expect(left.component.scrollTop).toBe(140);
+      assert.equal(left.component.scrollTop, 140);
     });
 
-    it("aligns from the left editor when neither one is active", () => {
+    it("aligns from the left editor when neither one is active", (t) => {
       left.component.scrollTop = 60;
-      spyOn(lumine.workspace, "getActiveTextEditor").and.returnValue(null);
+      t.mock.method(lumine.workspace, "getActiveTextEditor", () => null);
 
       syncScroll.syncPositions();
 
-      expect(right.component.scrollTop).toBe(60);
+      assert.equal(right.component.scrollTop, 60);
     });
   });
 });

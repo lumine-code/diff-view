@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const { CompositeDisposable, Emitter } = require("lumine");
 
 describe("diff-view marker layer", () => {
@@ -5,7 +7,7 @@ describe("diff-view marker layer", () => {
 
   // Minimal stand-in for the layer object a renderer's host passes to
   // `initialize` and `getItems` (see lib/layer.js in the marker package).
-  function makeLayer(targetEditor) {
+  function makeLayer(t, targetEditor) {
     const fake = {
       editor: targetEditor,
       props: provider,
@@ -13,7 +15,7 @@ describe("diff-view marker layer", () => {
       items: [],
       disposables: new CompositeDisposable(),
     };
-    fake.updateSync = jasmine.createSpy("updateSync").and.callFake(() => {
+    fake.updateSync = t.mock.fn(() => {
       const items = provider.getItems(fake);
       if (items) {
         fake.items = items;
@@ -37,8 +39,8 @@ describe("diff-view marker layer", () => {
     };
   }
 
-  beforeEach(async () => {
-    jasmine.attachToDOM(lumine.views.getView(lumine.workspace));
+  beforeEach(async (t) => {
+    globalThis.attachToDOM(lumine.views.getView(lumine.workspace));
     const pack = await lumine.packages.activatePackage("diff-view");
     mainModule = pack.mainModule;
     // The package wires the layer to its own service at activation; the specs
@@ -50,8 +52,8 @@ describe("diff-view marker layer", () => {
     editor1.setText(Array(50).fill("old text").join("\n"));
     editor2 = await lumine.workspace.open();
     editor2.setText(Array(50).fill("new text").join("\n"));
-    layer1 = makeLayer(editor1);
-    layer2 = makeLayer(editor2);
+    layer1 = makeLayer(t, editor1);
+    layer2 = makeLayer(t, editor2);
     service = makeFakeService();
     consumerDisposable = mainModule.markerLayer.connect(service);
   });
@@ -64,15 +66,15 @@ describe("diff-view marker layer", () => {
   });
 
   it("activates and provides a marker layer descriptor", () => {
-    expect(lumine.packages.isPackageActive("diff-view")).toBe(true);
-    expect(provider.name).toBe("diff-view");
-    expect(typeof provider.description).toBe("string");
-    expect(provider.timer).toBeUndefined();
-    expect(provider.merge).toBe(true);
-    expect(provider.enabled).toBe("diff-view.marker.enabled");
-    expect(provider.threshold).toBe("diff-view.marker.threshold");
-    expect(typeof provider.initialize).toBe("function");
-    expect(typeof provider.getItems).toBe("function");
+    assert.equal(lumine.packages.isPackageActive("diff-view"), true);
+    assert.equal(provider.name, "diff-view");
+    assert.equal(typeof provider.description, "string");
+    assert.equal(provider.timer, undefined);
+    assert.equal(provider.merge, true);
+    assert.equal(provider.enabled, "diff-view.marker.enabled");
+    assert.equal(provider.threshold, "diff-view.marker.threshold");
+    assert.equal(typeof provider.initialize, "function");
+    assert.equal(typeof provider.getItems, "function");
   });
 
   it("marks the chunks of both diff editors with added and removed classes", () => {
@@ -81,8 +83,8 @@ describe("diff-view marker layer", () => {
       editor1,
       editor2,
     });
-    expect(layer1.items).toEqual([{ row: 2, end: 3, cls: "added" }]);
-    expect(layer2.items).toEqual([{ row: 2, end: 2, cls: "removed" }]);
+    assert.deepEqual(layer1.items, [{ row: 2, end: 3, cls: "added" }]);
+    assert.deepEqual(layer2.items, [{ row: 2, end: 2, cls: "removed" }]);
   });
 
   it("swaps the classes when the diff puts the added color on the right", () => {
@@ -92,8 +94,8 @@ describe("diff-view marker layer", () => {
       editor2,
       addedColorSide: "right",
     });
-    expect(layer1.items).toEqual([{ row: 2, end: 3, cls: "removed" }]);
-    expect(layer2.items).toEqual([{ row: 2, end: 2, cls: "added" }]);
+    assert.deepEqual(layer1.items, [{ row: 2, end: 3, cls: "removed" }]);
+    assert.deepEqual(layer2.items, [{ row: 2, end: 2, cls: "added" }]);
   });
 
   it("skips one-sided chunks on the editor they cover no lines of", () => {
@@ -103,8 +105,8 @@ describe("diff-view marker layer", () => {
       editor1,
       editor2,
     });
-    expect(layer1.items).toEqual([]);
-    expect(layer2.items).toEqual([{ row: 5, end: 6, cls: "removed" }]);
+    assert.deepEqual(layer1.items, []);
+    assert.deepEqual(layer2.items, [{ row: 5, end: 6, cls: "removed" }]);
   });
 
   it("returns one raw item per two-sided chunk and leaves merging to the host", () => {
@@ -116,13 +118,13 @@ describe("diff-view marker layer", () => {
       editor1,
       editor2,
     });
-    expect(layer1.items).toEqual([
+    assert.deepEqual(layer1.items, [
       { row: 2, end: 3, cls: "added" },
       { row: 4, end: 6, cls: "added" },
     ]);
   });
 
-  it("draws a diff that is already running on a layer attached afterwards", async () => {
+  it("draws a diff that is already running on a layer attached afterwards", async (t) => {
     // Chunks are cached per editor even when that editor has no layer yet: a
     // layer built after the diff started must draw it without waiting for the
     // next update.
@@ -134,12 +136,12 @@ describe("diff-view marker layer", () => {
       editor2: editor3,
     });
 
-    const late = makeLayer(editor3);
+    const late = makeLayer(t, editor3);
     late.updateSync();
-    expect(late.items).toEqual([{ row: 2, end: 3, cls: "removed" }]);
+    assert.deepEqual(late.items, [{ row: 2, end: 3, cls: "removed" }]);
   });
 
-  it("keeps the current diff when its marker layer detaches and reattaches", () => {
+  it("keeps the current diff when its marker layer detaches and reattaches", (t) => {
     service.emitter.emit("did-update-diff", {
       chunks: [{ oldLineStart: 2, oldLineEnd: 4, newLineStart: 2, newLineEnd: 3 }],
       editor1,
@@ -147,10 +149,10 @@ describe("diff-view marker layer", () => {
     });
     layer1.disposables.dispose();
 
-    const replacement = makeLayer(editor1);
+    const replacement = makeLayer(t, editor1);
     replacement.updateSync();
 
-    expect(replacement.items).toEqual([{ row: 2, end: 3, cls: "added" }]);
+    assert.deepEqual(replacement.items, [{ row: 2, end: 3, cls: "added" }]);
   });
 
   it("covers every screen row of a chunk whose lines wrap", () => {
@@ -167,10 +169,10 @@ describe("diff-view marker layer", () => {
     });
 
     const [item] = layer1.items;
-    expect(item.row).toBe(editor1.screenRowForBufferRow(2));
+    assert.equal(item.row, editor1.screenRowForBufferRow(2));
     // The last screen row of buffer line 3 is the row before line 4 starts.
-    expect(item.end).toBe(editor1.screenRowForBufferRow(4) - 1);
-    expect(item.end).toBeGreaterThan(item.row + 1);
+    assert.equal(item.end, editor1.screenRowForBufferRow(4) - 1);
+    assert.ok(item.end > item.row + 1);
   });
 
   it("marks the last chunk of the file without running past the end", () => {
@@ -188,7 +190,7 @@ describe("diff-view marker layer", () => {
       editor2,
     });
 
-    expect(layer1.items).toEqual([
+    assert.deepEqual(layer1.items, [
       {
         row: editor1.screenRowForBufferRow(lastRow),
         end: editor1.getLastScreenRow(),
@@ -204,7 +206,7 @@ describe("diff-view marker layer", () => {
       editor2,
     });
     const before = layer1.items;
-    expect(before.length).toBe(1);
+    assert.equal(before.length, 1);
 
     // The buffer shrinks below the chunk before the next diff lands. Rows past
     // the end clip to the last line, which would pile every marker at the
@@ -212,7 +214,7 @@ describe("diff-view marker layer", () => {
     editor1.setText("one line\n");
     layer1.updateSync();
 
-    expect(layer1.items).toBe(before);
+    assert.equal(layer1.items, before);
   });
 
   it("clears the previous editors when the diff view is closed", () => {
@@ -221,12 +223,12 @@ describe("diff-view marker layer", () => {
       editor1,
       editor2,
     });
-    expect(layer1.items.length).toBe(1);
-    expect(layer2.items.length).toBe(1);
+    assert.equal(layer1.items.length, 1);
+    assert.equal(layer2.items.length, 1);
 
     service.emitter.emit("did-update-diff", null);
-    expect(layer1.items).toEqual([]);
-    expect(layer2.items).toEqual([]);
+    assert.deepEqual(layer1.items, []);
+    assert.deepEqual(layer2.items, []);
   });
 
   it("clears the layers when the consumer is disposed", () => {
@@ -235,19 +237,19 @@ describe("diff-view marker layer", () => {
       editor1,
       editor2,
     });
-    expect(layer1.items.length).toBe(1);
+    assert.equal(layer1.items.length, 1);
 
     consumerDisposable.dispose();
-    expect(layer1.items).toEqual([]);
-    expect(layer2.items).toEqual([]);
-    expect(mainModule.markerLayer.diffService).toBeNull();
+    assert.deepEqual(layer1.items, []);
+    assert.deepEqual(layer2.items, []);
+    assert.equal(mainModule.markerLayer.diffService, null);
 
-    layer1.updateSync.calls.reset();
+    layer1.updateSync.mock.resetCalls();
     service.emitter.emit("did-update-diff", {
       chunks: [{ oldLineStart: 2, oldLineEnd: 4, newLineStart: 2, newLineEnd: 4 }],
       editor1,
       editor2,
     });
-    expect(layer1.updateSync).not.toHaveBeenCalled();
+    assert.equal(layer1.updateSync.mock.callCount(), 0);
   });
 });
