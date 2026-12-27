@@ -587,6 +587,23 @@ describe("diff-view", () => {
       assert.equal(targetPane.getActiveItem(), target.editor);
     });
 
+    it("keeps the previous file target if registering a new selection fails", (t) => {
+      const { target } = treeTarget(t, path.join(tempDir, "previous.txt"));
+      const failure = new Error("Cannot update the menu");
+      const refresh = t.mock.method(lumine.commands, "invalidateAvailability", () => {
+        throw failure;
+      });
+      try {
+        assert.throws(
+          () => mainModule.consumeTreeViewSelection({ getEntryForTarget: () => null }),
+          (error) => error === failure,
+        );
+      } finally {
+        refresh.mock.restore();
+      }
+      assert.equal(lumine.commands.canDispatch(target, "diff-view:enable"), true);
+    });
+
     it("leaves the comparison alone when a clicked target loses its registration or path", async (t) => {
       const active = await openSavedFile("left.txt", "left\n");
       lumine.workspace.getActivePane().splitRight();
