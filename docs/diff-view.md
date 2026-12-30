@@ -120,6 +120,8 @@ Chunks describe rows in the two editors' buffers. Re-read them after every `onDi
 
 During Auto Diff, unchanged word highlights and alignment gaps can stay visible while the next comparison runs. Navigation and copying require current buffer revisions. Large comparisons keep word offsets in memory and render word markers near each viewport. Use the service's chunks for a document-wide overview. The line and selection marker layers still cover the whole comparison.
 
+Diff View aligns corresponding rows with block decorations and uses Core's `linkScroll()` for the two viewports. The editor receiving input drives the shared native animation when available. `Vertical` leaves horizontal offsets independent and `None` creates no link. Earlier Core versions use `syncScrollFrom()` on each changed axis.
+
 `getDiffView().grouped` is true when detailed alignment exceeded its bounded refinement budget. Its larger chunks still cover every change, and copying uses the complete original snapshot ranges. Consumers may label this coarser presentation rather than interpreting each highlighted line as an independently changed line. Large comparisons are cooperative and revision-bound; a new comparison cancels obsolete publication. Large copy operations prepare source edits and publish atomically in one undo step.
 
 Automatic recomputation pauses and clears chunks and synchronized scrolling while either editor uses None. It resumes with current source when both return to a real grammar and Auto Diff is enabled. Explicit `diffEditors()` comparisons remain available with None.

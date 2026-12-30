@@ -43,6 +43,39 @@ describe("SyncScroll", () => {
     assert.equal(left.frames.length, 0);
   });
 
+  it("uses one Core link for both directions and releases it once", (t) => {
+    const syncFrom = t.mock.fn();
+    const dispose = t.mock.fn();
+    const calls = [];
+    left.view.linkScroll = (other, options) => {
+      assert.ok(other === right.view, "linked the right editor");
+      calls.push(options);
+      return { syncFrom, dispose };
+    };
+    t.mock.method(lumine.workspace, "getActiveTextEditor", () => right.editor);
+    syncScroll = new SyncScroll(left.editor, right.editor, true);
+    syncScroll.syncPositions();
+    assert.deepEqual(calls, [{ horizontal: true }]);
+    assert.ok(syncFrom.mock.calls[0].arguments[0] === right.view, "active editor leads");
+    left.view.setScrollTop(120);
+    assert.equal(right.frames.length, 0, "no parallel package listener");
+    syncScroll.dispose();
+    syncScroll.dispose();
+    assert.equal(dispose.mock.callCount(), 1);
+  });
+
+  it("keeps per-axis synchronization on Core without linkScroll", () => {
+    left.view.linkScroll = undefined;
+    syncScroll = new SyncScroll(left.editor, right.editor, true);
+    left.view.setScrollTop(120);
+    right.view.setScrollLeft(48);
+    assert.equal(right.view.getScrollTop(), 120);
+    assert.equal(left.view.getScrollLeft(), 48);
+    syncScroll.dispose();
+    left.view.setScrollTop(240);
+    assert.equal(right.view.getScrollTop(), 120);
+  });
+
   it("syncs in both directions without echoing the follower", () => {
     syncScroll = new SyncScroll(left.editor, right.editor, false);
     right.view.setScrollTop(80);
