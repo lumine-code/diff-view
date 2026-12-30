@@ -14,6 +14,49 @@ function interleavedPair(differences) {
 }
 
 describe("compute-diff", () => {
+  describe("ordered common lines", () => {
+    const { orderedChunks, normalizeText, computeDiff } = computeDiffModule;
+    it("keeps every insertion, replacement and deletion between unique anchors", () => {
+      const before = "gone\na\nb\nold\nc\nd\nlast";
+      const after = "a\nadded\nb\nnew\nmore\nc\nd";
+      for (const [left, right] of [
+        [before, after],
+        [after, before],
+      ]) {
+        assert.deepEqual(
+          orderedChunks(normalizeText(left), normalizeText(right)),
+          computeDiff(left, right, false, 0).chunks,
+        );
+      }
+    });
+
+    it("agrees with an exact diff for every accepted short sequence", () => {
+      const cases = [""];
+      for (let n = 0; n < 3; n++) {
+        for (const prefix of cases.slice().filter((text) => text.length === n * 2)) {
+          for (const suffix of ["a\n", "b\n", "c\n"]) cases.push(prefix + suffix);
+        }
+      }
+      for (const a of cases)
+        for (const b of cases) {
+          const chunks = orderedChunks(normalizeText(a), normalizeText(b));
+          if (chunks) assert.deepEqual(chunks, computeDiff(a, b, false, 0).chunks);
+        }
+    });
+
+    it("leaves ambiguous matches, including trimmed duplicates, to Git", () => {
+      for (const [a, b] of [
+        ["a\nb", "b\na"],
+        ["a\na\nb", "a\nb"],
+        ["a\nb", "a\nb\nb "],
+        ["a", "b"],
+      ]) {
+        assert.equal(orderedChunks(normalizeText(a, true), normalizeText(b, true)), null);
+      }
+      assert.deepEqual(orderedChunks("a\na\n", "a\na\n"), []);
+    });
+  });
+
   describe("computeDiff", () => {
     it("reports no chunks for identical text", () => {
       const result = computeDiffModule.computeDiff("a\nb\nc\n", "a\nb\nc\n", false);

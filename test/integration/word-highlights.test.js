@@ -243,7 +243,8 @@ describe("word highlights", () => {
   });
 
   it("keeps unchanged rows, gaps and scroll sync visible through a pending refresh", async (t) => {
-    const tail = Array.from({ length: 600 }, (_, i) => "common " + i).join("\n");
+    // Exceed the bounded inline comparison to exercise a real pending worker.
+    const tail = Array.from({ length: 4500 }, (_, i) => "common " + i).join("\n");
     editor1.setText("extra\nstart\nold here\nanchor\nold there\n" + tail);
     editor2.setText("start\nnew here\nanchor\nnew there\n" + tail);
     const pair = { editor1, editor2 };
