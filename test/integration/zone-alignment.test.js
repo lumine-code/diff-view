@@ -272,6 +272,25 @@ describe("view zone alignment", () => {
     expectHeightsBalanced();
   });
 
+  it("finds distant wraps without walking every unchanged line", (t) => {
+    const lines = Array.from({ length: 8192 }, (_, row) =>
+      [7, 8100, 8191].includes(row) ? "word ".repeat(20) : "short",
+    );
+    for (const editor of [editor1, editor2]) editor.setText(lines.join("\n"));
+    editor1.setSoftWrapped(true);
+    editor1.displayLayer.reset({ softWrapColumn: 20 });
+    editor2.setSoftWrapped(false);
+    diffView = new DiffView({ editor1, editor2 });
+    const mapping = t.mock.method(editor1, "screenRowForBufferRow");
+    diffView._syncViewZoneHeights();
+    assert.deepEqual(
+      diffView._editorDiffExtender2.getViewZones().map((zone) => zone.lineNumber),
+      [7, 8100, 8191],
+    );
+    assert.ok(mapping.mock.callCount() < 80, "only subdivide regions containing wraps");
+    expectHeightsBalanced();
+  });
+
   it("rebalances after the wrapping changes, reusing the standing zones", () => {
     const wide = Array.from({ length: 10 }, (_, i) => `line ${i} ${"x".repeat(30)}`);
     editor1.setText(wide.join("\n"));

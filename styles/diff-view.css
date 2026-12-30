@@ -131,6 +131,16 @@ lumine-text-editor {
     vertical-align: middle;
   }
 
+  .num-diff {
+    position: relative;
+  }
+
+  .num-diff-text + .diff-view-loading-icon {
+    position: absolute;
+    left: calc(100% + 0.5em);
+    top: calc(50% - 0.5em);
+  }
+
   /* mirrored clippy icon points the copy direction */
   .copy-to-right::before {
     transform: scaleX(-1);

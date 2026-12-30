@@ -242,6 +242,186 @@ describe("word highlights", () => {
     assert.deepEqual(wordDecorations(editor2), []);
   });
 
+  it("keeps unchanged rows, gaps and scroll sync visible through a pending refresh", async (t) => {
+    const tail = Array.from({ length: 600 }, (_, i) => "common " + i).join("\n");
+    editor1.setText("extra\nstart\nold here\nanchor\nold there\n" + tail);
+    editor2.setText("start\nnew here\nanchor\nnew there\n" + tail);
+    const pair = { editor1, editor2 };
+    await mainModule.diffEditors(editor1, editor2, {
+      autoDiff: true,
+      computeTimeout: 0,
+      scrollSyncType: "Vertical",
+    });
+    const view = mainModule.diffView;
+    await globalThis.waitForFrames(() => view._editorDiffExtender2.getViewZones().length === 1);
+    const zone = view._editorDiffExtender2.getViewZones()[0];
+    const layer = view.getMarkerLayers().editor1.lineMarkerLayer;
+    const lines = layer.getMarkers();
+    const words = wordMarkers();
+    assert.equal(words.length, 5);
+    const changed = [wordDecorations(editor1)[1], wordDecorations(editor2)[0]].map((d) =>
+      d.getMarker(),
+    );
+    const retained = words.filter((marker) => !changed.includes(marker));
+    const pending = Promise.withResolvers();
+    const request = mainModule._requestWorkerComparison.bind(mainModule);
+    t.mock.method(mainModule, "_requestWorkerComparison", async (...args) => {
+      await pending.promise;
+      return request(...args);
+    });
+    const addLine = t.mock.method(layer, "markBufferRange");
+    const compute = t.mock.method(require("../../lib/compute-word-diff"), "computeWordDiff");
+    editor1.setTextInBufferRange(
+      [
+        [2, 0],
+        [2, 3],
+      ],
+      "older",
+    );
+    assert.ok(changed.every((marker) => marker.isDestroyed()));
+    assert.ok(retained.every((marker) => !marker.isDestroyed()));
+    const work = mainModule.updateDiff(pair);
+    try {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      assert.equal(layer.getMarkerCount(), 3);
+      assert.ok(lines.every((marker) => !marker.isDestroyed()));
+      assert.ok(view._editorDiffExtender2.getViewZones()[0] === zone, "gap survived the edit");
+      assert.equal(mainModule.footerView.numDifferencesValue.textContent, "3");
+      editor1.getElement().setScrollTop(140);
+      assert.equal(editor2.getElement().getScrollTop(), 140);
+      assert.equal(view.nextDiff(true), -1);
+    } finally {
+      pending.resolve();
+      await work;
+    }
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    assert.ok(view._editorDiffExtender2.getViewZones()[0] === zone, "same gap after publication");
+    assert.equal(addLine.mock.callCount(), 0);
+    assert.equal(compute.mock.callCount(), 1);
+    assert.ok(retained.every((marker) => !marker.isDestroyed()));
+    assert.equal(wordMarkers().length, 5);
+    assert.equal(editor2.getElement().getScrollTop(), 140);
+  });
+
+  it("retires changed pairs and translates untouched pairs through a line insertion", async () => {
+    editor1.setText("a old\nb old\nc old");
+    editor2.setText("a new\nb new\nc new");
+    await mainModule.diffEditors(editor1, editor2, { autoDiff: true, computeTimeout: 0 });
+    const original = wordMarkers();
+    assert.equal(original.length, 6);
+    editor2.setTextInBufferRange(
+      [
+        [1, 2],
+        [1, 5],
+      ],
+      "old",
+    );
+    assert.deepEqual(
+      original.map((marker) => marker.isDestroyed()),
+      [false, true, false, false, true, false],
+    );
+    await mainModule.updateDiff({ editor1, editor2 });
+    assert.equal(wordMarkers().length, 4);
+    editor1.getBuffer().insert([0, 0], "inserted\n");
+    assert.deepEqual(
+      original.map((marker) => marker.isDestroyed()),
+      [true, true, false, true, true, false],
+    );
+    await mainModule.updateDiff({ editor1, editor2 });
+    assert.equal(original[2].isDestroyed(), false);
+    assert.equal(original[5].isDestroyed(), false);
+    const rows = (editor) =>
+      wordDecorations(editor)
+        .map((d) => d.getMarker().getStartBufferPosition().row)
+        .sort();
+    assert.deepEqual(rows(editor1), [0, 1, 3]);
+    assert.deepEqual(rows(editor2), [0, 2]);
+  });
+
+  it("coalesces both stop events after an inline refresh and skips marker preferences", async (t) => {
+    await startDiff({ autoDiff: true });
+    const update = t.mock.method(mainModule, "updateDiff");
+    editor1.setText("prefix older suffix\n");
+    editor2.setText("prefix newer suffix\n");
+    editor1.getBuffer().emitDidStopChangingEvent();
+    editor2.getBuffer().emitDidStopChangingEvent();
+    assert.equal(update.mock.callCount(), 1);
+    lumine.config.set("diff-view.marker.threshold", 20);
+    assert.equal(update.mock.callCount(), 1);
+    editor1.setText(editor2.getText());
+    editor1.getBuffer().emitDidStopChangingEvent();
+    assert.equal(update.mock.callCount(), 2);
+    assert.equal(mainModule.diffView.getNumDifferences(), 0);
+  });
+
+  it("publishes dense lines before word work and cancels that work on a newer edit", async (t) => {
+    editor1.setText("old words\n".repeat(150));
+    editor2.setText("new words\n".repeat(150));
+    const entered = Promise.withResolvers();
+    const subscription = mainModule.provideDiffView().onDidUpdate((data) => {
+      if (data?.chunks.length) entered.resolve(wordMarkers().length);
+    });
+    t.after(() => subscription.dispose());
+    const start = () =>
+      mainModule.diffEditors(editor1, editor2, {
+        autoDiff: false,
+        computeTimeout: 0,
+        muteNotifications: true,
+      });
+    const pending = start();
+    assert.equal(await entered.promise, 0);
+    editor1.setText("fresh words\n".repeat(150));
+    await pending;
+    assert.equal(wordMarkers().length, 0);
+    await mainModule.updateDiff({ editor1, editor2 });
+    assert.equal(wordMarkers().length, 300);
+  });
+
+  it("moves an untouched gap with its anchor and retires it when the gap disappears", async () => {
+    editor1.setText("start\nanchor\nextra\nend");
+    editor2.setText("start\nanchor\nend");
+    await mainModule.diffEditors(editor1, editor2, { autoDiff: true, computeTimeout: 0 });
+    const view = mainModule.diffView;
+    const zones = () => view._editorDiffExtender2.getViewZones();
+    await globalThis.waitForFrames(() => zones().length === 1);
+    const gap = zones()[0];
+    editor2.getBuffer().insert([0, 0], "first\n");
+    assert.equal(gap.lineNumber, 2);
+    await mainModule.updateDiff({ editor1, editor2 });
+    view._syncViewZoneHeights();
+    assert.ok(zones()[0] === gap, "same block at the translated anchor");
+    assert.deepEqual(gap.marker.getHeadBufferPosition().toArray(), [2, 6]);
+    editor2.setText(editor1.getText());
+    await mainModule.updateDiff({ editor1, editor2 });
+    view._syncViewZoneHeights();
+    assert.equal(zones().length, 0);
+    assert.equal(gap.marker.isDestroyed(), true);
+  });
+
+  it("clears retained layers and settles service requests if a refresh fails", async (t) => {
+    editor1.setText("extra\ncommon\nold");
+    editor2.setText("common\nnew");
+    await mainModule.diffEditors(editor1, editor2, { autoDiff: true, computeTimeout: 0 });
+    const view = mainModule.diffView;
+    await globalThis.waitForFrames(() => view._editorDiffExtender2.getViewZones().length === 1);
+    const gap = view._editorDiffExtender2.getViewZones()[0];
+    const words = wordMarkers();
+    const runtime = await mainModule.loadRuntime();
+    t.mock.method(runtime, "computeDiff", () => null);
+    t.mock.method(mainModule, "_requestWorkerComparison", async () => {
+      throw new Error("comparison failed");
+    });
+    const report = t.mock.method(mainModule, "_reportDiffError", () => {});
+    const layers = mainModule.getMarkerLayers();
+    await mainModule.updateDiff({ editor1, editor2 });
+    assert.equal(report.mock.callCount(), 1);
+    assert.equal(gap.marker.isDestroyed(), true);
+    assert.ok(words.every((marker) => marker.isDestroyed()));
+    assert.equal((await layers).editor1.lineMarkerLayer.getMarkerCount(), 0);
+    assert.equal(mainModule.footerView.numDifferencesValue.textContent, "0");
+    assert.equal(mainModule.syncScroll, null);
+  });
+
   it("cleans up word markers when the package is deactivated and uses the new generation", async () => {
     await startDiff();
     const oldMarkers = wordMarkers();
