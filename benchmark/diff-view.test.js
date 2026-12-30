@@ -232,6 +232,60 @@ test("refreshes dense comparisons without blanking the next visible change", asy
     main.disable();
     assert.ok(words.every((layer) => layer.isDestroyed()));
   }
+  // Dense word differences cost more than a single changed word every
+  // few lines. Cross both tile and word-window boundaries in both directions.
+  const denseSteps = 96;
+  const denseLine = (name, row) => `if (${name} === v${row}) ${name}(x); else ${name}(y);`;
+  for (const [editor, name] of [
+    [left, "before"],
+    [right, "after"],
+  ]) {
+    editor.setText(Array.from({ length: rows }, (_, i) => denseLine(name, i)).join("\n"));
+    editor.setCursorBufferPosition([0, 0]);
+  }
+  await main.diffEditors(left, right, {
+    autoDiff: false,
+    computeTimeout: 0,
+    scrollSyncType: "Vertical",
+  });
+  const dense = main.diffView;
+  const wordLayers = [
+    dense._editorDiffExtender1._wordMarkerLayer,
+    dense._editorDiffExtender2._wordMarkerLayer,
+  ];
+  const height = left.getLineHeightInPixels();
+  a.setScrollTop(height * 600);
+  await frame();
+  const denseFrames = [],
+    denseReady = [];
+  last = await frame();
+  for (let i = 0; i < denseSteps; i++) {
+    const forward = i < denseSteps / 2;
+    const row = 600 + 12 * (forward ? i + 1 : denseSteps - i - 1);
+    const input = performance.now();
+    (forward ? a : b).setScrollTop(height * row);
+    const now = await frame();
+    denseFrames.push(now - last);
+    last = now;
+    assert.equal(a.getScrollTop(), row * height);
+    assert.equal(b.getScrollTop(), row * height);
+    assert.equal(line(left, row + 4)?.textContent, denseLine("before", row + 4));
+    assert.equal(line(right, row + 4)?.textContent, denseLine("after", row + 4));
+    denseReady.push(performance.now() - input);
+    for (const layer of wordLayers)
+      assert.equal(layer.findMarkers({ startBufferRow: row + 4 }).length, 3);
+  }
+  const denseRegions =
+    a.querySelectorAll(".diff-view-word-added .region").length +
+    b.querySelectorAll(".diff-view-word-removed .region").length;
+  assert.ok(denseRegions >= 2);
+  main.disable();
+  const [denseFrameMedianMs, denseFrameP95Ms, denseFrameMaxMs] = stats(denseFrames);
+  const [denseReadyMedianMs, denseReadyP95Ms, denseReadyMaxMs] = stats(denseReady);
+  const denseMissed = denseFrames.reduce(
+    (n, dt) => n + Math.max(0, Math.round(dt / cadenceMs) - 1),
+    0,
+  );
   const [inputMedianMs, inputP95Ms, inputMaxMs] = stats(latencies);
   const [refreshMedianMs, refreshP95Ms, refreshMaxMs] = stats(refresh);
   const [frameMedianMs, frameP95Ms, frameMaxMs] = stats(intervals);
@@ -241,9 +295,24 @@ test("refreshes dense comparisons without blanking the next visible change", asy
     "LUMINE_PERF=" +
       JSON.stringify({
         scenario: "diff-view",
-        parameters: { rows, edits, scrollSteps, repeatedRows: "10000,100000", repeatedEdits: 5 },
+        parameters: {
+          rows,
+          edits,
+          scrollSteps,
+          denseSteps,
+          repeatedRows: "10000,100000",
+          repeatedEdits: 5,
+        },
         metrics: {
           ...large,
+          denseRegions,
+          denseFrameMedianMs,
+          denseFrameP95Ms,
+          denseFrameMaxMs,
+          denseReadyMedianMs,
+          denseReadyP95Ms,
+          denseReadyMaxMs,
+          denseMissed,
           linesMs,
           openMs,
           closeMs,

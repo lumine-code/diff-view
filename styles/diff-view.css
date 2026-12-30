@@ -25,7 +25,7 @@ lumine-text-editor {
   }
 
   .diff-view-word-added .region {
-    background-color: color-mix(
+    --diff-view-word-color: color-mix(
       in srgb,
       var(--diff-view-added-color, var(--syntax-color-added)) 20%,
       transparent
@@ -33,11 +33,17 @@ lumine-text-editor {
   }
 
   .diff-view-word-removed .region {
-    background-color: color-mix(
+    --diff-view-word-color: color-mix(
       in srgb,
       var(--diff-view-removed-color, var(--syntax-color-removed)) 20%,
       transparent
     );
+  }
+
+  .diff-view-word-added .region,
+  .diff-view-word-removed .region {
+    fill: var(--diff-view-word-color);
+    background-color: var(--diff-view-word-color);
   }
 
   .diff-view-offset {
