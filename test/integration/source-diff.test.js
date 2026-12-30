@@ -128,6 +128,24 @@ describe("Source-backed comparison", () => {
       { oldLineStart: 0, newLineStart: 0, oldLineEnd: 5999, newLineEnd: 5999 },
     ]);
   });
+
+  it("uses repeated common rows inside a bounded region without losing absolute offsets", async (t) => {
+    const host = t.mock.method(lumine.repositories, "compareText");
+    const prefix = "header\n".repeat(9000);
+    const left = source(prefix + "a\n}\n".repeat(300) + "tail\n");
+    const right = source(prefix + "b\nc\n}\n".repeat(300) + "tail\n");
+    const result = await computeSourceDiff(left, right, false, 0);
+    assert.equal(host.mock.callCount(), 0);
+    assert.equal(result.chunks.length, 300);
+    assert.deepEqual(result.chunks.at(-1), {
+      oldLineStart: 9598,
+      oldLineEnd: 9599,
+      newLineStart: 9897,
+      newLineEnd: 9899,
+    });
+    assert.equal(result.oldLineOffsets[9599], 1);
+    assert.deepEqual(result.newLineOffsets, {});
+  });
 });
 
 describe("Large source comparison integration", () => {

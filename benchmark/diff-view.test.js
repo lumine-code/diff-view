@@ -90,9 +90,13 @@ test("refreshes dense comparisons without blanking the next visible change", asy
   assert.ok(gap?.element.isConnected);
   assert.equal(view.getNumDifferences(), rows / 3 - 1);
   const counts = layers.map((layer) => layer.getMarkerCount());
-  // The first pair differs in both words, followed by three one-sided rows.
   const changes = rows / 3 - 1;
-  assert.deepEqual(counts, [changes, changes + 4, 0, changes, changes + 1, 0]);
+  // Line markers cover the file. Word detail should cover just the window.
+  for (const index of [0, 3]) {
+    assert.equal(counts[index], changes);
+    assert.ok(counts[index + 1] > 0 && counts[index + 1] < 128);
+    assert.equal(counts[index + 2], 0);
+  }
   const line = (ed, row) => ed.component.lineComponentForRow(row)?.element;
   const latencies = [],
     refresh = [],
@@ -159,6 +163,75 @@ test("refreshes dense comparisons without blanking the next visible change", asy
   main.disable();
   const closeMs = performance.now() - close;
   assert.ok(layers.every((layer) => layer.isDestroyed()) && gap.marker.isDestroyed());
+  const large = {};
+  for (const size of [10000, 100000]) {
+    const middle = size / 2;
+    for (const [editor, name] of [
+      [left, "before"],
+      [right, "after"],
+    ]) {
+      editor.setText(
+        Array.from({ length: size }, (_, i) => {
+          if (i % 4 === 0) return `function f${i}() {`;
+          if (i % 4 === 1) return `  return ${Math.abs(i - middle) < 3000 ? name : "value"}(${i});`;
+          return i % 4 === 2 ? "}" : "";
+        }).join("\n"),
+      );
+      editor.setCursorBufferPosition([middle, 0]);
+      editor.scrollToCursorPosition({ mode: "center" });
+    }
+    await frame();
+    await frame();
+    const start = performance.now();
+    await main.diffEditors(left, right, {
+      autoDiff: true,
+      computeTimeout: 0,
+      scrollSyncType: "Vertical",
+    });
+    large[`open${size}Ms`] = performance.now() - start;
+    const current = main.diffView;
+    assert.equal(current.getNumDifferences(), 1500);
+    const words = [
+      current._editorDiffExtender1._wordMarkerLayer,
+      current._editorDiffExtender2._wordMarkerLayer,
+    ];
+    const link = main.syncScroll;
+    const times = [];
+    let peak = 0;
+    for (let i = 0; i < 5; i++) {
+      published = 0;
+      const edit = performance.now();
+      left.setTextInBufferRange(
+        [
+          [middle + 1, 9],
+          [middle + 1, 10],
+        ],
+        i % 2 ? "b" : "B",
+      );
+      for (const delta of [0, 1800, -1800, 0]) {
+        const row = middle + delta;
+        a.setScrollTop(row * left.getLineHeightInPixels());
+        await frame();
+        assert.equal(a.getScrollTop(), b.getScrollTop());
+        assert.ok(main.syncScroll === link, "retained the scroll controller");
+        for (const layer of words) {
+          assert.equal(layer.findMarkers({ startBufferRow: row + 5 }).length, 1);
+        }
+        peak = Math.max(peak, words[0].getMarkerCount() + words[1].getMarkerCount());
+      }
+      while (!published) {
+        assert.ok(performance.now() - edit < 10000, "large refresh timed out");
+        await frame();
+      }
+      times.push(published - edit);
+    }
+    assert.ok(peak < 256);
+    large[`wordMarkers${size}`] = peak;
+    large[`refresh${size}MedianMs`] = stats(times)[0];
+    large[`refresh${size}MaxMs`] = stats(times)[2];
+    main.disable();
+    assert.ok(words.every((layer) => layer.isDestroyed()));
+  }
   const [inputMedianMs, inputP95Ms, inputMaxMs] = stats(latencies);
   const [refreshMedianMs, refreshP95Ms, refreshMaxMs] = stats(refresh);
   const [frameMedianMs, frameP95Ms, frameMaxMs] = stats(intervals);
@@ -168,8 +241,9 @@ test("refreshes dense comparisons without blanking the next visible change", asy
     "LUMINE_PERF=" +
       JSON.stringify({
         scenario: "diff-view",
-        parameters: { rows, edits, scrollSteps },
+        parameters: { rows, edits, scrollSteps, repeatedRows: "10000,100000", repeatedEdits: 5 },
         metrics: {
+          ...large,
           linesMs,
           openMs,
           closeMs,

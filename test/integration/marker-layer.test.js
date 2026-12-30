@@ -217,6 +217,29 @@ describe("diff-view marker layer", () => {
     assert.equal(layer1.items, before);
   });
 
+  it("maps a plain prefix once and skips stale geometry before the next publication", (t) => {
+    const chunks = Array.from({ length: 20 }, (_, i) => ({
+      oldLineStart: i * 2,
+      oldLineEnd: i * 2 + 1,
+      newLineStart: i * 2,
+      newLineEnd: i * 2 + 1,
+    }));
+    const translate = t.mock.method(editor1, "screenRowForBufferRow");
+    const publish = () => service.emitter.emit("did-update-diff", { chunks, editor1, editor2 });
+    publish();
+    assert.equal(translate.mock.callCount(), 1);
+    assert.deepEqual(layer1.items.at(-1), { row: 38, end: 38, cls: "added" });
+    editor1.getBuffer().insert([0, 0], "wide ".repeat(100));
+    editor1.setSoftWrapped(true);
+    editor1.displayLayer.reset({ softWrapColumn: 20 });
+    translate.mock.resetCalls();
+    assert.equal(provider.getItems(layer1), null);
+    assert.equal(translate.mock.callCount(), 0);
+    publish();
+    assert.ok(layer1.items.at(-1).row > 38);
+    assert.equal(layer1.items.at(-1).row, editor1.screenRowForBufferRow(38));
+  });
+
   it("clears the previous editors when the diff view is closed", () => {
     service.emitter.emit("did-update-diff", {
       chunks: [{ oldLineStart: 2, oldLineEnd: 4, newLineStart: 2, newLineEnd: 4 }],

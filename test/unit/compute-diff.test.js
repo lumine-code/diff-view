@@ -55,6 +55,14 @@ describe("compute-diff", () => {
       }
       assert.deepEqual(orderedChunks("a\na\n", "a\na\n"), []);
     });
+
+    it("matches repeated braces only when all shared occurrences align", () => {
+      const before = "head\nold\n}\n\nother\n}\n\nend\n";
+      const after = "head\nnew\nmore\n}\n\nchanged\n}\n\nend\n";
+      assert.deepEqual(orderedChunks(before, after), computeDiff(before, after, false, 0).chunks);
+      assert.equal(orderedChunks(before, after.replace("}\n\n", "}\n")), null);
+      assert.equal(orderedChunks(after.replace("}\n\n", "}\n"), before), null);
+    });
   });
 
   describe("computeDiff", () => {

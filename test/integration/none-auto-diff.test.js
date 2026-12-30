@@ -164,6 +164,9 @@ describe("Automatic comparison with None", () => {
   it("preserves the fresh comparison when scroll cleanup changes the source generation", async (t) => {
     await compare();
     const previous = main.syncScroll;
+    // An unchanged pair now keeps its scroll link. Change the enabled axes
+    // to exercise a real replacement and the reentrant disposal callback.
+    main.options.scrollSyncType = "Vertical + Horizontal";
     const dispose = previous.dispose.bind(previous);
     t.mock.method(previous, "dispose", () => {
       dispose();
