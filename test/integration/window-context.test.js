@@ -22,6 +22,16 @@ describe("comparison guides in editor windows", () => {
     return { main, element, box, mouse };
   }
 
+  it("enlarges the guide without animating its layout height", () => {
+    const { element } = guide();
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    assert.equal(element.offsetHeight, 3);
+    assert.equal(
+      getComputedStyle(element).transitionProperty,
+      reduced ? "none" : "opacity, transform",
+    );
+  });
+
   it("only starts on the primary button and retires a lost release before the next motion", () => {
     const { main, mouse, box } = guide();
     const original = main.centerLinePosition;

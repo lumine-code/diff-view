@@ -60,6 +60,8 @@ lumine-text-editor {
   --spinner-duration: 1.2s;
   position: relative;
   display: inline-block;
+  /* The circular ink fits. The corners of the rotating boxes do not. */
+  overflow: clip;
   width: 1em;
   height: 1em;
   vertical-align: middle;
@@ -186,12 +188,13 @@ body.diff-view-visible .lumine-dock-toggle-button.bottom {
   cursor: ns-resize;
   z-index: 1000;
   pointer-events: all;
+  transform-origin: top;
   transition:
     opacity 0.1s,
-    height 0.1s;
+    transform 0.1s;
   &:hover {
     opacity: 0.8;
-    height: 5px;
+    transform: scaleY(calc(5 / 3));
   }
 }
 
